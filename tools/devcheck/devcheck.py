@@ -1342,6 +1342,7 @@ RUNTIME_TESTS = (
     ("SINGFLUID", "Singularity cell for fluids (issue #562)"),
     ("FASTCRAFT", "Fast machines kept busy (issue #557)"),
     ("OVERSTACK", "Recipes above a stack (issue #815)"),
+    ("BIGFLUID", "Fluid above the prototype's box (issue #821)"),
     ("ASMNET", "ME Molecular Assembler carries the network (issue #560)"),
     ("CELLLIGHT", "Cell light with all types used (issue #468)"),
     ("MAINTROWS", "ME level maintainer rows (issue #351)"),
@@ -1354,7 +1355,8 @@ RUNTIME_TESTS = (
     ("STICKY", "ME Sticky Card (issue #193)"),
     ("CHEST", "ME Chest (issue #229)"),
     ("SBUSMODE", "ME storage bus filter mode (issue #155)"),
-    ("EVENLY", "import and storage bus take evenly from the stacks"),
+    ("LASTSLOT", "import and storage bus take from the last slot first (issue #824)"),
+    ("BUSTURNS", "storage buses of the same priority take turns (issue #823)"),
     ("LSBUS", "ME logistic storage bus (issue #506)"),
     ("LIF", "ME logistic interface (issue #531)"),
     ("LIFAUTO", "ME logistic interface automatic mode (issue #537)"),
@@ -2190,7 +2192,7 @@ def runtime_settings(values):
         pass
     glob = {k: v for k, v in (root.get("runtime-global") or {}).items() if not k.startswith(NAME + "-")}
     for k, v in values.items():
-        if str(v).lower() in ("true", "false"):        # (a bool setting: me-network-bus-take-evenly)
+        if str(v).lower() in ("true", "false"):        # (a bool setting)
             glob[k] = {"value": str(v).lower() == "true"}
         else:
             glob[k] = {"value": ("int", 6, int(v))}

@@ -226,7 +226,10 @@ The rules (`scripts/fork-me-network.lua`, `insert_key` and `extract_key`):
 2. **Taking out** is the reverse: the **lowest priority** first; within one priority the unpartitioned cells
    before the partitioned ones.
 3. Same priority and same rule: the order the cells joined the network (drive by drive, slot by slot); cells
-   before storage buses when storing, storage buses before cells when taking out.
+   before storage buses when storing, storage buses before cells when taking out. When taking out, the **storage
+   buses** of the same priority and the same rule **take turns** (issue #823): each time the network takes an item
+   or fluid out, the next of them is asked first, so their chests or tanks go down together instead of one being
+   emptied before the next is touched. The cells keep their order.
 4. A **blacklist** (a storage bus with an Inverter Card) is not partitioned for anything: it takes what it lets in
    with the cells "with room" (rule 1, last), never before them for an item, unless it already holds the item. A
    filter with a Fuzzy Card counts as partitioned for its item in every quality.
@@ -476,12 +479,12 @@ side). Open one to set up to 9 filters, items and fluids mixed (the window also 
 whether the bus uses its items, its fluids or both). On a machine with an inventory and fluid boxes (an assembling
 machine with a fluid recipe, a chemical plant) one bus does both; on a chest only items, on a tank only fluids.
 
-**How an ME Import Bus empties a chest**: an item that lies in several stacks is taken from the stacks in turns, a few
-at a time (the next four from where the last visit stopped, an equal share from each), so the stacks go down together
-instead of the chest emptying slot by slot from the top left. Items that go stack by stack (spoiling items, tools,
-items that can be damaged) are taken in turns: each visit starts at the slot after the one where the last stopped. The map
-setting **Buses take evenly from the stacks** (on by default) switches both off: then the game's removal by count, a little
-cheaper with very many buses on big chests. The ME Storage Bus does the same when the network takes from its chest.
+**How an ME Import Bus empties a chest** (issue #824): from the **last slot first**, as an inserter does. An item that
+lies in several stacks is taken out of its last stack (the one nearest the bottom right) until that is empty, and only
+then out of the one before it, so a chest has at most one partly used stack of an item, and it is the last one. Items that
+go stack by stack (spoiling items, tools, items that can be damaged) are taken in the same order. The ME Storage Bus does
+the same when the network takes from its chest. (Versions 0.7.3 to 0.7.5 took an item from its stacks in turns, with a
+map setting "Buses take evenly from the stacks"; both are gone.)
 
 **How far an ME Export Bus fills** (issue #382): a chest as far as it has room; a machine (an assembling machine, a furnace,
 a lab) gets a stack of each filtered item in its input, topped up again as it uses them. When the machine's recipe needs
@@ -569,8 +572,17 @@ like any bus, and that inventory becomes storage of the network. Facing a **stor
   chest about every quarter second (with more than 8 storage buses each less often: 50 buses, every 1.75 s). Until
   then the terminal may show a few items that are gone, or not yet show new ones; taking out always checks the chest
   first, so nothing is ever duplicated or promised from an empty chest.
-* **Taking out of the chest** goes over the stacks of the item in turns, as the ME Import Bus does (see "How an ME Import
-  Bus empties a chest"; the map setting **Buses take evenly from the stacks**).
+* **Taking out of the chest** starts at the last slot, as the ME Import Bus does (see "How an ME Import Bus empties a
+  chest", issue #824): the last stack of the item is emptied before the one before it is touched. A damaged stack and a
+  used tool stay where they are (the bus hands out whole items only), whatever their slot.
+* **Several storage buses with the same item take turns** (issue #823): buses that are alike for an item, that is of
+  the same priority and either all with a filter for it or all without, are asked in turns when the network takes
+  the item out. Each take starts at the next bus; a bus whose chest holds less than is asked for gives what it has and
+  the next one gives the rest. Eight chests of advanced circuits behind eight buses so go down together, within one
+  take of each other, instead of two of them being emptied while six stay full. The priorities still decide first: a
+  bus of a lower priority is emptied before the others, a bus with a filter for the item after the buses without one
+  (rule 2 of "Partitions and priorities"), and the cells of a priority after its buses. To empty one chest first, give
+  its bus a lower priority. The ME Logistic Storage Bus and the buses on tanks take part in the same way.
 * **A chest that refills** (an infinity chest, an inserter feeding it): when the network takes the last of an item type
   out of the chest, the bus looks at it again 5 ticks later, so the next stack is in the network (and the terminal) a
   fraction of a second after you took the first. Only for a bus that is not due within those 5 ticks, and bounded: a
@@ -621,6 +633,8 @@ fluid in that tank storage of the network (issue #3 of ME Network: this was the 
 * The network **stores into** the segment by the bus's **filters** (its fluid filters) and **priority**, together with
   the drives and the item storage buses (see "Partitions and priorities"): at the same priority the fluid cells are
   filled first and the tank is emptied first. A tank takes one fluid: a tank holding crude oil gets no water.
+  Several buses of the same priority whose segments hold the same fluid give it in turns, as the buses on chests do
+  (issue #823), so the tanks go down together.
 * **Mode**: read and write, read only, write only, as for the item storage bus; filters (fluids), "filter on
   extract", "From contents", "Clear" and the cards too (a Fuzzy Card does nothing for fluids). With an **Overflow
   Destruction Card** what does not fit into the segment is destroyed; a tank that holds another fluid or is at another
@@ -1984,7 +1998,8 @@ first one. Equal patterns in two providers are one pattern: its machines are poo
   Molecular Assembler has no fluid boxes, so fluid recipes need a GT machine (chemical reactor,
   extractor, ...). Not usable, and counted per reason in the crafting tab's info line: patterns
   that need more of one ingredient than fits into a machine slot (`stack`), no usable box for the recipe
-  (`fluid-box`: box too small for one craft, no matching box, a furnace or a chest with fluids), a pipe on a used
+  (`fluid-box`: no matching box, a furnace or a chest with fluids; not the size of a box, issue #821: the game makes a
+  machine's boxes as large as its recipe needs once the recipe is set, at least four crafts' worth in and three out), a pipe on a used
   box (`fluid-pipes`; also at a machine that switches its boxes off without a recipe, as Gregtorio's machines do: the
   pipe is found from the machine's connections before it is switched, issue #164 of ME Network; the provider hands
   every fluid ingredient over itself, so a pattern machine needs no pipes), and recipes that need a fluid temperature
