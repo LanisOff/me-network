@@ -227,6 +227,9 @@ script.on_event(defines.events.on_pre_build, function(event)
 	bpturn.on_pre_build(event)                                -- (issue #790: before the paste over standing blocks)
 	pasteover.on_pre_build(event)
 end)
+--- issue #830: undo and redo of a cable drag take the underground ends the drag made along
+script.on_event(defines.events.on_undo_applied, cabledrag.on_undo_applied)
+script.on_event(defines.events.on_redo_applied, cabledrag.on_redo_applied)
 --- issue #781: a blueprint pasted over a block that stands there: the game has given the block the blueprint entity's own
 --- fields by now, with the parameters replaced (on_pre_build above saw the tags as they are in the blueprint); when the block
 --- got a mirror, its settings are applied again with what the mirror says
@@ -369,6 +372,7 @@ local function on_tick(tick)
 	names.step()                                              -- (issue #295: translation requests, while any wait)
 	cableshape.on_tick(tick)                                  -- (issue #670: queued ghosts shaped, the cables under a paste)
 	undo.on_tick(tick)                                        -- (issue #796: the undo records of the tick before get their tags)
+	cabledrag.on_tick(tick)                                   -- (issue #830: the same for the underground ends of a drag)
 	fork_net.highlight.on_tick()                              -- (issue #699: a highlight that still spreads)
 end
 script.on_event(defines.events.on_tick, function(event) sched.metered(on_tick, event.tick) end)

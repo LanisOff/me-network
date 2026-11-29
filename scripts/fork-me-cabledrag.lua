@@ -14,9 +14,20 @@
 ---     belts.
 ---   * Dragging the ME Underground Cable itself is the game's own underground pipe drag (pairs at the full reach): the
 ---     underground cable is a pipe-to-ground with the vanilla underground pipe's connections (prototypes/network.lua).
+---   * Undo (issue #830): the player's undo record holds the game's own "built-entity" actions for the two cables, which
+---     the bridge replaced; the underground ends are made by this script and are in no record. So each of the two actions
+---     gets a tag (TAG) with the underground end that stands in the cable's place: { { x, y, d = direction } }. The record
+---     does not exist yet in the build event; it is there on the next tick (as measured for scripts/fork-me-undo.lua), so
+---     the ends wait in `undo` and are tagged then. A drag adds to the player's newest undo item while it goes on, and a
+---     build between the bridge and the next tick may have pushed a new item: the first UNDO_DEPTH items are searched.
+---     on_undo_applied: the tagged ends go (a ghost is removed, a built end is marked for deconstruction, as the game's
+---     undo does with what was built). on_redo_applied: the game has put the cable (as a ghost) back; the tagged ends
+---     take its place again (an end that still waits for its deconstruction is kept instead).
 --- What a drag is: on_pre_build says created_by_moving for the build that follows it in the same tick.
 --- State: storage.fork_me_cabledrag (lazy): per player the last cable of the current drag (`players`: { last, ghost })
---- and the tick of a dragged pre-build (`moving`). (`ug` of 0.5.11 development builds is dropped.)
+--- and the tick of a dragged pre-build (`moving`); `undo` (nil while nothing waits): a list of { p = player index, tick,
+--- s = surface index, type, name, x, y, ends } of the undo actions that get their tag on the next tick.
+--- (`ug` of 0.5.11 development builds is dropped.)
 --------------------------------------------------------------------------------
 
 local N = require("scripts.fork-me-network")
@@ -26,6 +37,10 @@ local M = {}
 local CABLE = "me-cable"
 local CABLE_ITEM = "fluix-cable"
 local UNDERGROUND = "me-underground-cable"
+--- the tag of an undo action: the underground ends this script made with it (see the header)
+local TAG = "fork_me_cabledrag"
+--- how many of the newest undo items are searched for an action that waits for its tag
+local UNDO_DEPTH = 4
 
 local VEC_DIR = {
 	[1] = { [0] = defines.direction.east },
@@ -125,6 +140,133 @@ function M.bridge(a, b, inv, spill_at)
 	return exit, entry
 end
 
+--- The undo action of player `index` (of `type`, for the entity `name` at `pos` on the surface `surface_index`) gets the
+--- underground ends `ends` ({ { x, y, d } }) as its tag on the next tick.
+function M.note_undo(index, surface_index, type, name, pos, ends)
+	local s = state()
+	local q = s.undo
+	if not q then
+		q = {}
+		s.undo = q
+	end
+	q[#q + 1] = { p = index, tick = game.tick, s = surface_index, type = type, name = name, x = pos.x, y = pos.y, ends = ends }
+end
+
+--- the waiting entries `list` of `player`: each one's ends onto its action in the newest undo items
+local function tag_actions(player, list)
+	local stack = player.undo_redo_stack
+	local left = #list
+	for item = 1, math.min(stack.get_undo_item_count(), UNDO_DEPTH) do
+		for i, action in pairs(stack.get_undo_item(item)) do
+			local t = action.target
+			if t and t.position and action.surface_index then
+				for _, e in ipairs(list) do
+					if not e.done and e.type == action.type and e.s == action.surface_index and e.name == t.name
+						and e.x == t.position.x and e.y == t.position.y then
+						--- (an action may carry ends already: they stay)
+						local ends = stack.get_undo_tag(item, i, TAG)
+						if type(ends) ~= "table" then ends = {} end
+						for _, x in ipairs(e.ends) do ends[#ends + 1] = x end
+						stack.set_undo_tag(item, i, TAG, ends)
+						e.done = true
+						left = left - 1
+					end
+				end
+			end
+		end
+		if left == 0 then return end
+	end
+end
+
+--- on_tick: the undo actions of the ticks before get their tags (nothing while nothing waits)
+function M.on_tick(tick)
+	local s = storage.fork_me_cabledrag
+	local q = s and s.undo
+	if not q then return end
+	local rest, per
+	for _, e in ipairs(q) do
+		if e.tick >= tick then
+			rest = rest or {}
+			rest[#rest + 1] = e
+		else
+			per = per or {}
+			per[e.p] = per[e.p] or {}
+			per[e.p][#per[e.p] + 1] = e
+		end
+	end
+	s.undo = rest
+	for index, list in pairs(per or {}) do
+		local player = game.get_player(index)
+		--- (the undo stack is the player's: a record this mod cannot read or write must not stop the game)
+		if player and player.valid then pcall(tag_actions, player, list) end
+	end
+end
+
+--- the underground ends (built or ghosts) at the place of the tagged end `e`
+local function ends_at(surface, e)
+	local out = {}
+	for _, x in pairs(surface.find_entities_filtered{ position = { e.x, e.y } }) do
+		if x.valid and name_of(x) == UNDERGROUND and x.direction == e.d then out[#out + 1] = x end
+	end
+	return out
+end
+
+--- the tagged ends of the undone or redone `actions`, each with its surface: fn(surface, end)
+local function each_end(actions, fn)
+	for _, action in pairs(actions or {}) do
+		local ends = action.tags and action.tags[TAG]
+		local surface = type(ends) == "table" and action.surface_index and game.get_surface(action.surface_index)
+		if surface then
+			for _, e in pairs(ends) do
+				if type(e) == "table" and e.x and e.y and e.d then fn(surface, e) end
+			end
+		end
+	end
+end
+
+--- Undo of `actions`: the underground ends made with them go. A ghost is removed; a built end is marked for
+--- deconstruction for `force` (without a player: the mark must not become an undo record of its own).
+function M.undo_applied(actions, force)
+	each_end(actions, function(surface, e)
+		for _, x in ipairs(ends_at(surface, e)) do
+			if x.type == "entity-ghost" then
+				x.destroy{ raise_destroy = true }
+			elseif not x.to_be_deconstructed() then
+				x.order_deconstruction(force)
+			end
+		end
+	end)
+end
+
+--- Redo of `actions`: the underground ends made with them stand again. An end that still waits for its deconstruction is
+--- kept; else the ghost of the cable the game has put there makes way for a ghost of the end.
+function M.redo_applied(actions, force)
+	each_end(actions, function(surface, e)
+		local have = false
+		for _, x in ipairs(ends_at(surface, e)) do
+			if x.type ~= "entity-ghost" and x.to_be_deconstructed() then x.cancel_deconstruction(force) end
+			have = true
+		end
+		for _, x in pairs(surface.find_entities_filtered{ position = { e.x, e.y }, type = "entity-ghost" }) do
+			if x.valid and x.ghost_name == CABLE then x.destroy{ raise_destroy = true } end
+		end
+		if not have then
+			surface.create_entity{ name = "entity-ghost", inner_name = UNDERGROUND, position = { e.x, e.y }, direction = e.d,
+				force = force, raise_built = true }
+		end
+	end)
+end
+
+--- on_undo_applied / on_redo_applied
+function M.on_undo_applied(event)
+	local player = game.get_player(event.player_index)
+	if player and player.valid then M.undo_applied(event.actions, player.force) end
+end
+function M.on_redo_applied(event)
+	local player = game.get_player(event.player_index)
+	if player and player.valid then M.redo_applied(event.actions, player.force) end
+end
+
 --- on_pre_build: remember whether the build of this tick is part of a drag
 function M.on_pre_build(event)
 	if not event.player_index then return end
@@ -147,8 +289,15 @@ function M.on_built(entity, event)
 	if moving and rec and rec.last and rec.last.valid and rec.ghost == ghost then
 		local player = game.get_player(pi)
 		local inv = player and player.get_main_inventory()
-		local exit = M.bridge(rec.last, entity, inv, player and player.character and player.position)
+		local exit, entry = M.bridge(rec.last, entity, inv, player and player.character and player.position)
 		if exit then
+			--- issue #830: the two cables' undo actions stand for the underground ends from now on
+			for _, e in ipairs({ entry, exit }) do
+				if e and e.valid then
+					local p = e.position
+					M.note_undo(pi, e.surface.index, "built-entity", CABLE, p, { { x = p.x, y = p.y, d = e.direction } })
+				end
+			end
 			--- the run goes on behind the exit; the exit cannot be the next entrance
 			s.players[pi] = nil
 			return
@@ -158,5 +307,18 @@ function M.on_built(entity, event)
 end
 
 N.drag_bridge = M.bridge                 -- (the runtime test calls it through the remote interface)
+
+remote.add_interface("gregtorio-me-cabledrag", {
+	--- tests (the harness has no player and so no undo stack): a dragged pre-build and a build of player `index`
+	pre_build = function(index, moving) M.on_pre_build{ player_index = index, created_by_moving = moving } end,
+	built = function(entity, index)
+		M.on_built(entity, { name = defines.events.on_built_entity, player_index = index })
+	end,
+	--- tests: the undo actions that wait for their tag
+	queued = function() return storage.fork_me_cabledrag and storage.fork_me_cabledrag.undo or {} end,
+	--- tests: `actions` as undone / redone by a player of `force`
+	undo = function(actions, force) M.undo_applied(actions, force) end,
+	redo = function(actions, force) M.redo_applied(actions, force) end,
+})
 
 return M
