@@ -5231,3 +5231,21 @@ keep the hint, a new stack behind it is taken first, a hint made to pass with a 
 everything taken; six stacks from the front: only the sixth goes down; transport belts with a damaged stack in between
 and a tool with a used last stack: those stay (issues #84, #76); an import bus on copper plates (by count) and on
 transport belts (stack by stack, the damaged stack going in its turn as a damaged item, issue #102).
+
+## A machine at a full output is emptied (issue #827)
+
+A job's step visits each of its leases: an idle machine closes its lease, a working one is topped up when little is left
+of its hand-over (`M.top_up`, which collects the products first). A machine that stood at a full output was neither: not
+idle, and with every run handed out there was nothing to top up, so nobody collected and the job waited forever. The
+hand-overs plan the output by the runs a machine holds; productivity adds bonus products on top (a chemical plant with
+three productivity modules 3 and a product of 50: four runs planned for a box of 200, the bonus fills it before the
+last craft). `M.unblock` now collects the products of a lease whose machine has the status `full_output`.
+
+Cost: one `LuaEntity.status` read per lease and job step for a lease that is neither closed nor topped up (a job is
+stepped at most every 20 ticks, one job per tick), nothing allocated. `bench --check origin/main --sizes 1000 --feed`
+(three rounds in turns, the maintainer's desktop): script 0.179 against 0.180 ms average, 0.96 against 0.95 ms p99,
+provider crafts 15.78 per second and the machines' utilisation identical; regressions beyond the noise: 0.
+
+**The test** (`fluidout.lua`): 20 runs of a recipe shaped like sulfuric acid at a chemical plant with productivity
+modules. Without the change the job stops at 19 of 20 with 200 in the plant's box and a craft at full progress; with it
+the job ends after 590 ticks with 1300 (the runs and the bonus), the plant having stood at a full output twice.

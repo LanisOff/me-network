@@ -1880,6 +1880,9 @@ ingredient fits into a slot, and fluid boxes for the recipe's fluids without pip
   are refilled while it works: a box holds only a few crafts' worth, so such a machine stood idle between two steps) and
   for a processing pattern in a machine (more runs go in while it still works; a chest is filled by the blocking modes'
   rules as before). A pattern provider with a lock mode hands over once per unlock, so its machines are not topped up.
+  A machine that stands at a **full output** while it still has runs (issue #827: the bonus products of productivity come on
+  top of what the hand-over planned, so a chemical plant with productivity modules filled its tank before its last craft)
+  has its products taken out at the job's next step, whether or not more runs go in; before, such a job waited forever.
   Not for ingredients with data (they get their batch when the machine is idle, as before).
 * The machine keeps the recipe of the last job; it is never switched back.
 * **Cannot make it:** a pattern whose machines cannot make the recipe is no pattern of the network: the provider
