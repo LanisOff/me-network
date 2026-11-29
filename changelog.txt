@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.7.7
+  Bugfixes:
+    - Autocrafting: a job no longer waits forever at a machine whose output is full (issue #827, reported by g-bo-wen). A chemical plant with productivity modules making sulfuric acid stopped with 200 in its output tank and one craft left: the bonus products came on top of what the job had planned for the tank, the plant could not finish its last craft, and since every run had been handed out already nothing took the acid out any more. A machine that stands at a full output is now emptied at the job's next step, fluid and items alike, whether or not it gets more to do.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.6
 Date: 2026-11-29
   Changes:
