@@ -369,6 +369,7 @@ local function on_tick(tick)
 	names.step()                                              -- (issue #295: translation requests, while any wait)
 	cableshape.on_tick(tick)                                  -- (issue #670: queued ghosts shaped, the cables under a paste)
 	undo.on_tick(tick)                                        -- (issue #796: the undo records of the tick before get their tags)
+	cabledrag.on_tick(tick)                                   -- (issue #830: a drag's bridge that waited long enough)
 	fork_net.highlight.on_tick()                              -- (issue #699: a highlight that still spreads)
 end
 script.on_event(defines.events.on_tick, function(event) sched.metered(on_tick, event.tick) end)

@@ -14,9 +14,25 @@
 ---     belts.
 ---   * Dragging the ME Underground Cable itself is the game's own underground pipe drag (pairs at the full reach): the
 ---     underground cable is a pipe-to-ground with the vanilla underground pipe's connections (prototypes/network.lua).
+---   * Undo (issue #830): the two cables the bridge replaces are gone, and the game drops their "built-entity" actions
+---     from the player's undo item (measured in a client, 2.1: an action whose entity no longer exists has no target, is
+---     not undone and is not in on_undo_applied; a tag on it is lost). So the underground ends are created for the
+---     player (`player` of create_entity): the game records a "built-entity" action for each end in the player's undo
+---     item, and its own undo and redo handle them like everything else the player built (a ghost is removed, a built
+---     end is marked for deconstruction; redo brings it back).
+---   * One undo item for the whole drag: the game keeps adding a drag's builds to one undo item as long as the entity
+---     the drag built last still exists; when that one is destroyed, the next build starts a new item (measured in a
+---     client, 2.1: destroying an older entity of the drag does not do that). The exit cable is the drag's newest build
+---     when the gap is seen, so the bridge is not made then: the two cables wait (`pending`) and are replaced at the
+---     player's next build, when another entity is the newest. A drag that stops at the exit has no next build: the
+---     bridge is made WAIT ticks after the gap was seen (a drag that goes on after that long gets a second undo item).
+---     Outside a build of the player the game would put the ends into an undo item of their own, so they are added to
+---     the item that holds the builds of the two cables (looked up by place in the newest UNDO_DEPTH items while the two
+---     still exist).
 --- What a drag is: on_pre_build says created_by_moving for the build that follows it in the same tick.
 --- State: storage.fork_me_cabledrag (lazy): per player the last cable of the current drag (`players`: { last, ghost })
---- and the tick of a dragged pre-build (`moving`). (`ug` of 0.5.11 development builds is dropped.)
+--- and the tick of a dragged pre-build (`moving`); `pending` (nil while nothing waits): per player { a, b, tick }, the
+--- two cables of a gap that become the pair. (`ug` of 0.5.11 development builds is dropped.)
 --------------------------------------------------------------------------------
 
 local N = require("scripts.fork-me-network")
@@ -26,6 +42,10 @@ local M = {}
 local CABLE = "me-cable"
 local CABLE_ITEM = "fluix-cable"
 local UNDERGROUND = "me-underground-cable"
+--- how many ticks the two cables of a gap wait for the player's next build before they become the pair anyway
+local WAIT = 30
+--- how many of the player's newest undo items are searched for the builds of the two cables
+local UNDO_DEPTH = 4
 
 local VEC_DIR = {
 	[1] = { [0] = defines.direction.east },
@@ -73,9 +93,9 @@ local function holds_me(surface, pos, force)
 	return false
 end
 
---- the underground pair for the gap between `a` and `b` (two cables or two cable ghosts of one drag), or nil.
---- `inv`: where the underground cables come from and the cables go to (nil: only ghosts can be bridged).
-function M.bridge(a, b, inv, spill_at)
+--- Is the gap between `a` and `b` (two cables or two cable ghosts of one drag) one to bridge? Returns the direction of
+--- the run and whether the two are ghosts, or nil. `inv`: where the underground cables come from (nil: only ghosts).
+local function gap(a, b, inv)
 	local an, ag = name_of(a)
 	local bn, bg = name_of(b)
 	if an ~= CABLE or bn ~= CABLE or ag ~= bg or a.surface ~= b.surface or a.force ~= b.force then return nil end
@@ -94,15 +114,26 @@ function M.bridge(a, b, inv, spill_at)
 		if not blocked and not surface.can_place_entity{ name = CABLE, position = pos, force = force } then blocked = true end
 	end
 	if not blocked then return nil end
-	local ghost = ag
-	if not ghost then
+	if not ag then
 		if not (inv and inv.valid and inv.get_item_count(UNDERGROUND) >= 2) then return nil end
 	end
+	return dir, ag
+end
+
+--- the underground pair for the gap between `a` and `b` (two cables or two cable ghosts of one drag), or nil.
+--- `inv`: where the underground cables come from and the cables go to (nil: only ghosts can be bridged).
+--- `player`: the dragging player, whose undo stack gets the two ends (nil: a test without a player), in its item
+--- `undo_index` (nil: where the game puts them).
+function M.bridge(a, b, inv, spill_at, player, undo_index)
+	local dir, ghost = gap(a, b, inv)
+	if not dir then return nil end
+	local pa, pb = a.position, b.position
+	local surface, force = a.surface, a.force
 	local quality = a.quality and a.quality.name
 	a.destroy{ raise_destroy = true }
 	b.destroy{ raise_destroy = true }
 	local function make(pos, d)
-		local spec = { position = pos, direction = d, force = force, raise_built = true }
+		local spec = { position = pos, direction = d, force = force, player = player, undo_index = undo_index, raise_built = true }
 		if ghost then
 			spec.name, spec.inner_name = "entity-ghost", UNDERGROUND
 		else
@@ -125,6 +156,44 @@ function M.bridge(a, b, inv, spill_at)
 	return exit, entry
 end
 
+--- the index of the undo item of `player` that holds the build of the cable `a` or `b`, or nil
+local function undo_item_of(player, a, b)
+	local stack = player.undo_redo_stack
+	local s, pa, pb = a.surface.index, a.position, b.position
+	for item = 1, math.min(stack.get_undo_item_count(), UNDO_DEPTH) do
+		for _, action in pairs(stack.get_undo_item(item)) do
+			local t = action.target
+			local p = action.type == "built-entity" and action.surface_index == s and t and t.position
+			if p and ((p.x == pa.x and p.y == pa.y) or (p.x == pb.x and p.y == pb.y)) then return item end
+		end
+	end
+	return nil
+end
+
+--- the pair of player `pi` that waits is made now (nothing when one of its two cables is gone or the gap is none any more)
+local function flush(s, pi)
+	local w = s.pending and s.pending[pi]
+	if not w then return end
+	s.pending[pi] = nil
+	if not next(s.pending) then s.pending = nil end
+	if not (w.a.valid and w.b.valid) then return end
+	local player = game.get_player(pi)
+	local inv = player and player.get_main_inventory()
+	--- (the undo stack is the player's: a record this mod cannot read must not stop the game)
+	local ok, item = pcall(undo_item_of, player, w.a, w.b)
+	return M.bridge(w.a, w.b, inv, player and player.character and player.position, player, ok and item or nil)
+end
+
+--- on_tick: a pair that has waited WAIT ticks for a next build is made (nothing while nothing waits)
+function M.on_tick(tick)
+	local s = storage.fork_me_cabledrag
+	local pending = s and s.pending
+	if not pending then return end
+	for pi, w in pairs(pending) do
+		if tick - w.tick >= WAIT then flush(s, pi) end
+	end
+end
+
 --- on_pre_build: remember whether the build of this tick is part of a drag
 function M.on_pre_build(event)
 	if not event.player_index then return end
@@ -137,6 +206,8 @@ function M.on_built(entity, event)
 	if not (entity and entity.valid) then return end
 	local s = state()
 	local pi = event.player_index
+	--- this build is the player's newest now: a pair that waited for that is made
+	flush(s, pi)
 	local n, ghost = name_of(entity)
 	if n ~= CABLE then
 		s.players[pi] = nil
@@ -147,8 +218,10 @@ function M.on_built(entity, event)
 	if moving and rec and rec.last and rec.last.valid and rec.ghost == ghost then
 		local player = game.get_player(pi)
 		local inv = player and player.get_main_inventory()
-		local exit = M.bridge(rec.last, entity, inv, player and player.character and player.position)
-		if exit then
+		if gap(rec.last, entity, inv) then
+			--- (see the header: the pair is made at the next build, or after WAIT ticks)
+			s.pending = s.pending or {}
+			s.pending[pi] = { a = rec.last, b = entity, tick = game.tick }
 			--- the run goes on behind the exit; the exit cannot be the next entrance
 			s.players[pi] = nil
 			return
@@ -158,5 +231,19 @@ function M.on_built(entity, event)
 end
 
 N.drag_bridge = M.bridge                 -- (the runtime test calls it through the remote interface)
+
+remote.add_interface("gregtorio-me-cabledrag", {
+	--- tests (the harness has no player): a dragged pre-build and a build of player `index`
+	pre_build = function(index, moving) M.on_pre_build{ player_index = index, created_by_moving = moving } end,
+	built = function(entity, index)
+		M.on_built(entity, { name = defines.events.on_built_entity, player_index = index })
+	end,
+	--- tests: does a pair of player `index` wait, and how long a pair waits at most
+	pending = function(index)
+		local s = storage.fork_me_cabledrag
+		return s and s.pending and s.pending[index] ~= nil or false
+	end,
+	wait = function() return WAIT end,
+})
 
 return M
