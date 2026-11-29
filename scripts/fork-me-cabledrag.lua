@@ -29,10 +29,29 @@
 ---     Outside a build of the player the game would put the ends into an undo item of their own, so they are added to
 ---     the item that holds the builds of the two cables (looked up by place in the newest UNDO_DEPTH items while the two
 ---     still exist).
+---   * A blueprint placed with super-force over a cable line (issue #831): the game marks the cables under the blueprint
+---     for deconstruction and the line is cut. The cables a player's super-forced paste marks are collected in the tick of
+---     the paste (on_pre_build says super-forced, on_marked_for_deconstruction brings each cable, both measured in a
+---     client) and looked at on the next tick, when the paste is whole: a straight run of marked cables with a standing
+---     ME Cable at each end is bridged like a drag, the two standing cables becoming the entrance and the exit. Rules as
+---     for the drag: the ends at most the reach apart, no ME block or its ghost on a tile of the run (a block or cable
+---     of the blueprint there carries the line itself; a cable of the blueprint over a standing cable is not marked and
+---     stands between two marked runs: an end cable with marked cables on both sides is no end). And no ME block beside an end: an underground end connects only
+---     on the side it faces, the block would lose the network. A run that turns under the blueprint has no standing
+---     cable at one end and is left as it is, as belts are.
+---   * The ends there are built cables, and the robots do the work: the cable is marked for deconstruction and a ghost of
+---     the underground cable is put over it. (Measured, 2.1: an upgrade order from the cable to the underground cable is
+---     refused; a ghost over a cable that is not marked is never built; one over a marked cable is built once the cable
+---     is gone.)
+---   * Undo of such a paste is the game's own as well: the paste's undo item holds a "removed-entity" action for every
+---     cable it marked; the mark of each end cable and the ghost over it are made for the player and added to that item
+---     (`player` and `undo_index` of order_deconstruction and create_entity). Undo then cancels the two marks and removes
+---     the two ghosts with the rest of the paste, redo makes them again (measured in a client).
 --- What a drag is: on_pre_build says created_by_moving for the build that follows it in the same tick.
 --- State: storage.fork_me_cabledrag (lazy): per player the last cable of the current drag (`players`: { last, ghost })
 --- and the tick of a dragged pre-build (`moving`); `pending` (nil while nothing waits): per player { a, b, tick }, the
---- two cables of a gap that become the pair. (`ug` of 0.5.11 development builds is dropped.)
+--- two cables of a gap that become the pair; `paste` (nil while nothing waits): per player { tick, cables } of the
+--- cables a super-forced paste marked in that tick. (`ug` of 0.5.11 development builds is dropped.)
 --------------------------------------------------------------------------------
 
 local N = require("scripts.fork-me-network")
@@ -184,10 +203,143 @@ local function flush(s, pi)
 	return M.bridge(w.a, w.b, inv, player and player.character and player.position, player, ok and item or nil)
 end
 
---- on_tick: a pair that has waited WAIT ticks for a next build is made (nothing while nothing waits)
+--- issue #831: player `index` places a blueprint with super-force in this tick
+function M.note_paste(index)
+	local s = state()
+	s.paste = s.paste or {}
+	local r = s.paste[index]
+	if not (r and r.tick == game.tick) then s.paste[index] = { tick = game.tick, cables = {} } end
+end
+
+--- on_marked_for_deconstruction of an ME block: a cable that the super-forced paste of player `index` marks is collected
+function M.on_marked(entity, index)
+	local s = storage.fork_me_cabledrag
+	local r = index and s and s.paste and s.paste[index]
+	if r and r.tick == game.tick and entity.name == CABLE then r.cables[#r.cables + 1] = entity end
+end
+
+--- a tile's ME blocks and their ghosts for `force`, the blocks that wait for their deconstruction left out: is there one?
+local function holds_standing_me(surface, x, y, force)
+	for _, e in pairs(surface.find_entities_filtered{ position = { x, y }, force = force }) do
+		local n, ghost = name_of(e)
+		if is_me(n) and (ghost or not e.to_be_deconstructed()) then return true end
+	end
+	return false
+end
+
+--- the built ME Cable of `force` on a tile that does not wait for its deconstruction, or nil
+local function standing_cable(surface, x, y, force)
+	local e = surface.find_entity(CABLE, { x, y })
+	if e and e.valid and e.force == force and not e.to_be_deconstructed() then return e end
+	return nil
+end
+
+--- The built cable `cable` becomes an underground end facing `d`, by the robots: marked for deconstruction, with a ghost
+--- of the end over it; both for `player` in his undo item `undo_index` (nil: in no undo item). Returns the ghost (nil:
+--- nothing changed).
+local function replace_by_end(cable, d, player, undo_index)
+	local surface, force, pos, quality = cable.surface, cable.force, cable.position, cable.quality
+	if not undo_index then player = nil end
+	if not cable.order_deconstruction(force, player, undo_index) then return nil end
+	local ghost = surface.create_entity{ name = "entity-ghost", inner_name = UNDERGROUND, position = pos, direction = d,
+		force = force, quality = quality, player = player, undo_index = undo_index, raise_built = true }
+	if not ghost then cable.cancel_deconstruction(force) end
+	return ghost
+end
+
+--- the index of the undo item of `player` that holds the mark ("removed-entity") of a cable at `x`, `y`, or nil
+local function paste_item_of(player, surface_index, x, y)
+	local stack = player.undo_redo_stack
+	for item = 1, math.min(stack.get_undo_item_count(), UNDO_DEPTH) do
+		for _, action in pairs(stack.get_undo_item(item)) do
+			local t = action.target
+			local p = action.type == "removed-entity" and action.surface_index == surface_index and t and t.name == CABLE
+				and t.position
+			if p and p.x == x and p.y == y then return item end
+		end
+	end
+	return nil
+end
+
+--- The cables `cables` were marked by one super-forced paste of player `index`: every straight run of them between two
+--- standing cables gets an underground pair (see the header). Returns the number of pairs.
+function M.bridge_marked(cables, index)
+	local marked, list = {}, {}
+	for _, e in ipairs(cables) do
+		if e.valid and e.to_be_deconstructed() then
+			local p = e.position
+			local key = e.surface.index .. "|" .. p.x .. "|" .. p.y
+			if not marked[key] then
+				marked[key] = true
+				list[#list + 1] = { e = e, s = e.surface.index, x = p.x, y = p.y }
+			end
+		end
+	end
+	local function is_marked(s, x, y) return marked[s .. "|" .. x .. "|" .. y] end
+	local player = index and game.get_player(index)
+	local max, pairs_made = reach(), 0
+	for _, axis in ipairs({ { 1, 0 }, { 0, 1 } }) do
+		local vx, vy = axis[1], axis[2]
+		for _, c in ipairs(list) do
+			--- (a run is looked at once, from its first cable)
+			if c.e.valid and not is_marked(c.s, c.x - vx, c.y - vy) then
+				local n = 1
+				while n < max and is_marked(c.s, c.x + vx * n, c.y + vy * n) do n = n + 1 end
+				local surface, force = c.e.surface, c.e.force
+				local ax, ay = c.x - vx, c.y - vy
+				local bx, by = c.x + vx * n, c.y + vy * n
+				--- (the ends are n + 1 tiles apart: a run of the reach's length or more is too long)
+				local a = n < max and standing_cable(surface, ax, ay, force) or nil
+				local b = a and standing_cable(surface, bx, by, force)
+				--- (an end cable that has a marked cable behind it as well stands between two runs: it cannot be the end of both)
+				local ok = b ~= nil and not is_marked(c.s, ax - vx, ay - vy) and not is_marked(c.s, bx + vx, by + vy)
+				for i = 0, n - 1 do
+					ok = ok and not holds_standing_me(surface, c.x + vx * i, c.y + vy * i, force)
+				end
+				--- (the tiles beside the two ends, across the run)
+				for _, e in ipairs(ok and { { ax, ay }, { bx, by } } or {}) do
+					ok = ok and not holds_standing_me(surface, e[1] + vy, e[2] + vx, force)
+						and not holds_standing_me(surface, e[1] - vy, e[2] - vx, force)
+				end
+				if ok then
+					local dir = VEC_DIR[vx][vy]
+					--- (the undo stack is the player's: a record this mod cannot read must not stop the game)
+					local found, item
+					if player and player.valid then found, item = pcall(paste_item_of, player, c.s, c.x, c.y) end
+					item = found and item or nil
+					local entry = replace_by_end(a, OPPOSITE[dir], player, item)
+					local exit = entry and replace_by_end(b, dir, player, item)
+					if entry and not exit then
+						entry.destroy{ raise_destroy = true }
+						a.cancel_deconstruction(force)
+					elseif exit then
+						pairs_made = pairs_made + 1
+					end
+				end
+			end
+		end
+	end
+	return pairs_made
+end
+
+--- on_tick: the super-forced pastes of the tick before are bridged, and a pair of a drag that has waited WAIT ticks for a
+--- next build is made (nothing while nothing waits)
 function M.on_tick(tick)
 	local s = storage.fork_me_cabledrag
-	local pending = s and s.pending
+	if not s then return end
+	local pastes = s.paste
+	if pastes then
+		s.paste = nil
+		for index, r in pairs(pastes) do
+			if r.tick < tick then
+				M.bridge_marked(r.cables, index)
+			else
+				s.paste = s.paste or {}
+				s.paste[index] = r
+			end
+		end
+	end
+	local pending = s.pending
 	if not pending then return end
 	for pi, w in pairs(pending) do
 		if tick - w.tick >= WAIT then flush(s, pi) end
@@ -198,6 +350,11 @@ end
 function M.on_pre_build(event)
 	if not event.player_index then return end
 	state().moving[event.player_index] = event.created_by_moving and game.tick or nil
+	--- issue #831: a blueprint placed with super-force; the cables it marks in this tick are bridged on the next
+	if event.build_mode == defines.build_mode.superforced then
+		local player = game.get_player(event.player_index)
+		if player and player.valid and player.is_cursor_blueprint() then M.note_paste(event.player_index) end
+	end
 end
 
 --- on_built_entity of a player (after every module registered the entity: it may be replaced here)
@@ -244,6 +401,11 @@ remote.add_interface("gregtorio-me-cabledrag", {
 		return s and s.pending and s.pending[index] ~= nil or false
 	end,
 	wait = function() return WAIT end,
+	--- tests (issue #831): a super-forced blueprint of player `index` in this tick, and a cable it marks
+	paste = function(index) M.note_paste(index) end,
+	marked = function(entity, index) M.on_marked(entity, index) end,
+	--- tests: the marked `cables` as one paste of player `index`, bridged now; returns the number of pairs
+	bridge_marked = function(cables, index) return M.bridge_marked(cables, index) end,
 })
 
 return M
