@@ -1,7 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.7.7
   Bugfixes:
-    - ME Cable: undo (Ctrl+Z) of a cable dragged across an obstacle now also removes the two ME Underground Cables the drag made (issue #830). Only the normal cables of the drag went, the underground pair stayed as two ghosts. Ghosts of the pair are removed, a built pair is marked for deconstruction, as undo does with everything else that was built; redo brings the pair back.
+    - ME Cable: undo (Ctrl+Z) of a cable dragged across an obstacle now also removes the two ME Underground Cables the drag made (issue #830). Only the normal cables of the drag went, the underground pair stayed as two ghosts. Ghosts of the pair are removed, a built pair is marked for deconstruction, as undo does with everything else that was built; redo brings the pair back. The two underground cables now appear with the next cable of the drag, or half a second after a drag that stops right behind the obstacle.
     - Autocrafting: a job no longer waits forever at a machine whose output is full (issue #827, reported by g-bo-wen). A chemical plant with productivity modules making sulfuric acid stopped with 200 in its output tank and one craft left: the bonus products came on top of what the job had planned for the tank, the plant could not finish its last craft, and since every run had been handed out already nothing took the acid out any more. A machine that stands at a full output is now emptied at the job's next step, fluid and items alike, whether or not it gets more to do.
 ---------------------------------------------------------------------------------------------------
 Version: 0.7.6
