@@ -1368,6 +1368,7 @@ RUNTIME_TESTS = (
     ("TURNBLOCKS", "Turned blueprints over ME blocks whose direction does not show (issue #674)"),
     ("BPTURN", "ME Interface sides turned with a blueprint (issue #790)"),
     ("UNDO", "Undo keeps an ME block's settings (issue #796)"),
+    ("BPBRIDGE", "Super-forced blueprint over an ME cable line (issue #831)"),
     ("DRAGUNDO", "Undo of a cable drag with underground cables (issue #830)"),
     ("REMOTEVIEW", "ME windows in remote view (issues #176, #177)"),
     ("GRIDFLUID", "ME pattern fluid amounts on the engine's grid (issue #261)"),

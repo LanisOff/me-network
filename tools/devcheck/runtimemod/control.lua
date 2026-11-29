@@ -1201,6 +1201,8 @@ turnblocks674 = require("turnblocks")({ me_report = me_report, me_place = me_pla
 bpturn790 = require("bpturn")({ me_report = me_report })
 --- me-network issue #796: undo of a removed ME block keeps its settings (undo.lua)
 undo796 = require("undo")({ me_report = me_report })
+--- me-network issue #831: a super-forced blueprint over an ME cable line is bridged (bpbridge.lua)
+bpbridge831 = require("bpbridge")({ me_report = me_report })
 --- me-network issue #830: undo of a cable drag takes its underground cables along (dragundo.lua)
 dragundo830 = require("dragundo")({ me_report = me_report })
 --- me-network issue #156: the ME Pattern Capacity Card (patterncap.lua)
@@ -1509,6 +1511,7 @@ local function tests_running()
 	turnblocks674.running(check)
 	bpturn790.running(check)
 	undo796.running(check)
+	bpbridge831.running(check)
 	dragundo830.running(check)
 	remoteview176.running(check)
 	graph43.running(check)
@@ -2540,6 +2543,7 @@ script.on_nth_tick(10, function()
 	turnblocks674.tick()
 	bpturn790.tick()
 	undo796.tick()
+	bpbridge831.tick()
 	dragundo830.tick()
 	remoteview176.tick()
 	graph43.tick()
@@ -5581,6 +5585,7 @@ script.on_init(function()
 	for _, f in pairs(turnblocks674.setup()) do fails[#fails + 1] = f end
 	for _, f in pairs(bpturn790.setup()) do fails[#fails + 1] = f end
 	for _, f in pairs(undo796.setup()) do fails[#fails + 1] = f end
+	for _, f in pairs(bpbridge831.setup()) do fails[#fails + 1] = f end
 	for _, f in pairs(dragundo830.setup()) do fails[#fails + 1] = f end
 	for _, f in pairs(remoteview176.setup(s)) do fails[#fails + 1] = f end
 	for _, f in pairs(graph43.setup(s)) do fails[#fails + 1] = f end

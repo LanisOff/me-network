@@ -310,6 +310,7 @@ script.on_event(defines.events.on_marked_for_deconstruction, function(event)
 	local entity = event.entity
 	if not (entity and entity.valid and fork_net.kind_of(entity.name)) then return end
 	undo.on_removed(entity, event.player_index)               -- (issue #796: the undo record is made at the mark)
+	cabledrag.on_marked(entity, event.player_index)           -- (issue #831: a cable under a super-forced blueprint)
 	fork_io.on_marked(entity)                                 -- (an ME Interface's side fluid into the network first)
 	fork_net.set_marked(entity, true)
 end, REMOVED_FILTER)
@@ -369,7 +370,7 @@ local function on_tick(tick)
 	names.step()                                              -- (issue #295: translation requests, while any wait)
 	cableshape.on_tick(tick)                                  -- (issue #670: queued ghosts shaped, the cables under a paste)
 	undo.on_tick(tick)                                        -- (issue #796: the undo records of the tick before get their tags)
-	cabledrag.on_tick(tick)                                   -- (issue #830: a drag's bridge that waited long enough)
+	cabledrag.on_tick(tick)                                   -- (issues #830, #831: a bridge that waited for its tick)
 	fork_net.highlight.on_tick()                              -- (issue #699: a highlight that still spreads)
 end
 script.on_event(defines.events.on_tick, function(event) sched.metered(on_tick, event.tick) end)
