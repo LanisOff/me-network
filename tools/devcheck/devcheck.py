@@ -1355,7 +1355,7 @@ RUNTIME_TESTS = (
     ("STICKY", "ME Sticky Card (issue #193)"),
     ("CHEST", "ME Chest (issue #229)"),
     ("SBUSMODE", "ME storage bus filter mode (issue #155)"),
-    ("EVENLY", "import and storage bus take evenly from the stacks"),
+    ("LASTSLOT", "import and storage bus take from the last slot first (issue #824)"),
     ("BUSTURNS", "storage buses of the same priority take turns (issue #823)"),
     ("LSBUS", "ME logistic storage bus (issue #506)"),
     ("LIF", "ME logistic interface (issue #531)"),
@@ -2192,7 +2192,7 @@ def runtime_settings(values):
         pass
     glob = {k: v for k, v in (root.get("runtime-global") or {}).items() if not k.startswith(NAME + "-")}
     for k, v in values.items():
-        if str(v).lower() in ("true", "false"):        # (a bool setting: me-network-bus-take-evenly)
+        if str(v).lower() in ("true", "false"):        # (a bool setting)
             glob[k] = {"value": str(v).lower() == "true"}
         else:
             glob[k] = {"value": ("int", 6, int(v))}
