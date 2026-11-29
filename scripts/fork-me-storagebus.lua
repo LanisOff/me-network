@@ -272,26 +272,24 @@ local ITEM = {
 		local name, q = item_of(key)
 		local inv = name and inventory_of(rec)
 		if not inv then return 0 end
-		local even = Sched.setting("bus_even")              -- (from the stacks in turns, not from the top left)
-		if walked(name) then
-			if even then return N.remove_even(inv, name, q, count, rec, true) end
-			return N.remove_whole(inv, name, q, count)
-		end
+		--- issue #824: every removal from the last slot first, as an inserter takes (N.remove_last; `have`: the engine's
+		--- count of the key, damaged and used stacks included)
+		Q.name, Q.quality, Q.count = name, q, nil
+		local have = N.bound(inv).get_item_count(Q)
+		if walked(name) then return N.remove_last(inv, name, q, count, true, rec, key, have) end
 		if placeable(name) then
 			--- issue #84: the whole stacks only; a damaged one stays. The bus then shows only the whole ones (`rec.dmg`, until
 			--- a visit finds no damaged stack of the key any more): the count of the engine cannot tell them apart and would
 			--- show items that cannot be handed out. A walk of the stacks is paid for by an extraction and by a bus that has
 			--- found damage, never by a visit of a bus without
-			local got = even and N.remove_even(inv, name, q, count, rec, true) or N.remove_whole(inv, name, q, count)
-			if got < count and inv.get_item_count{ name = name, quality = q } > 0 then
+			local got = N.remove_last(inv, name, q, count, true, rec, key, have)
+			if got < count and have > got then
 				rec.dmg = rec.dmg or {}
 				rec.dmg[key] = true
 			end
 			return got
 		end
-		if even then return N.remove_even(inv, name, q, count, rec, false) end
-		Q.name, Q.quality, Q.count = name, q, count
-		return N.bound(inv).remove(Q)
+		return N.remove_last(inv, name, q, count, false, rec, key, have)
 	end,
 	--- issue #17, an Overflow Destruction Card: is what does not fit of `key` destroyed? (the bus takes the key and
 	--- works on an inventory now; a bus facing nothing destroys nothing)
@@ -1015,6 +1013,10 @@ function M.on_configuration_changed()
 	for _, e in ipairs(all) do
 		local rec = register(e)
 		rec.target, rec.target_unit, rec.dir, rec.box, rec.seg, rec.lid = nil, nil, nil, nil, nil, nil
+		--- issue #824: the slot cursor of "take evenly" (issue #789, 0.7.3 to 0.7.5) is gone; the slot hints of N.remove_last
+		--- are a cache and start anew. (The import buses' `even_at` and `even_stack` go with their records, which the I/O
+		--- module makes anew here.)
+		rec.even_at, rec.lslot = nil, nil
 		rec.filters = clean_filters(rec.filters)          -- (a save before issue #3 had item keys only: unchanged)
 		inv_of(rec)                                       -- issue #28: the card names of an older save become the slots' cards
 		if rec.cards or rec.extract == false or rec.blacklist or rec.gtext then apply(rec) end   -- (no cards before issue #17: the fields stay)
@@ -1051,11 +1053,6 @@ remote.add_interface("gregtorio-me-storagebus", {
 			rereading = rec.rereading == true, rr = rec.rr }
 	end,
 	--- one visit now (what the I/O step does)
-	--- the map setting "Buses take evenly from the stacks" (the runtime test: only the mod that made a setting may change it)
-	set_take_evenly = function(on)
-		settings.global["me-network-bus-take-evenly"] = { value = on == true }
-		Sched.on_setting_changed()
-	end,
 	visit = function(entity)
 		local rec = rec_of(entity)
 		if rec then M.visit(rec) end

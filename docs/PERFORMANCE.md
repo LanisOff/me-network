@@ -5037,6 +5037,10 @@ dialog itself was checked in a client (issue #781): ghosts and blocks pasted ove
 
 ## Buses take evenly from the stacks (N.remove_even)
 
+**Removed again by issue #824** (after 0.7.5): the buses now take from the last slot first, as inserters do, and the map
+setting is gone; see "Buses take from the last slot first (issue #824)" at the end. The section stays as the record of
+what 0.7.3 to 0.7.5 did.
+
 The ME Import Bus and the ME Storage Bus took an item out of a chest with one `LuaInventory.remove` (or `N.remove_whole`'s
 walk from slot 1), which empties the slots one by one from the top left. `N.remove_even` takes it from the stacks in turns:
 from the slot cursor of the bus (`rec.even_at`) the next 4 stacks of the key (more when they hold less than the visit
@@ -5162,3 +5166,68 @@ a filter, one at priority -5 with 100, a cell with 50. 100 come from the lower p
 with less than is asked for gives what it has and the next bus the rest; the bus with a filter is touched only when
 the four are empty and the cell only after it; the turn is gone when the item has left the network; two tanks of
 10 000 water behind two buses hold 8000 each after four takes of 1000 (on `main`: 6000 and 10 000).
+
+## Buses take from the last slot first (issue #824)
+
+"Take evenly" (issue #789, the section above) left a chest with many half-used stacks of an item. It is removed, with its
+map setting, and the ME Import Bus and the ME Storage Bus take an item out of an inventory **from the last slot first**,
+as an inserter does: the last stack of the key is emptied before the one before it is touched (`N.remove_last`).
+
+**What the engine does** (a probe mod, Factorio 2.1.25): `LuaInventory.remove{name, quality, count}` takes from the
+**first** slot on. Four stacks of 50 iron plates in the slots 1, 4, 9 and 20 less 60 leave slot 1 empty and 40 in slot 4;
+10, 50, 30 and 100 in the slots 3, 7, 12 and 48 less 20 leave 40 in slot 7. A damaged stack of transport belts goes in
+its slot's turn like any other. So the engine's removal cannot be used for a part of a key, and the buses
+walk the slots themselves; it stays for the case where the bus takes all of a key, and for an inventory of one slot.
+
+**The cost of a walk** (the same probe, 10 000 calls each): an empty slot read (`inv[i]`, `valid_for_read`) 0.25 us, a
+slot with a stack (name and quality compared) 0.67 us, a removal by count with the insertion that undoes it 0.65 us,
+`get_item_count` 0.23 us. A chest that is filled from the front has its last stack of the key far from its last
+slot: on a steel chest with 6 stacks that is 42 empty reads, about 10 us, per removal.
+
+**The slot hint** (`rec.lslot[key]`, one number per key in the bus's record, in `storage` so every peer walks alike): the
+slot of the stack the next removal starts with, and the count of the key outside that stack (`outside x 65536 + slot`).
+The next removal starts there only when the slot still holds the key and the count outside it is unchanged, that is when
+whatever came since went into that stack, as the game's insertion does while it has room. A new stack anywhere fails the
+check and the walk starts at the last slot. Should the check ever pass with a stack behind the hint (items moved by hand
+so that the counts match), the walk finds too little below, goes over the slots behind the hint too and drops the hint:
+nothing is left behind, only the order was wrong for that removal. The storage bus pays one `get_item_count` per
+extraction for the check. The stack-by-stack items of the import bus (spoiling items, tools, items that can be damaged)
+were a full walk before and are one now, turned round, without a hint.
+
+**One extraction** (a probe in the test map, Factorio 2.1.25, the maintainer's desktop: 500 calls of the remote
+`extract` for one iron plate each from a steel chest behind a storage bus, three rounds; the remote call is part of
+every number):
+
+| us per extraction | main (take evenly) | #824 | #824 without the hint |
+|---|---|---|---|
+| 6 full stacks in the first 6 slots | 14.6 to 15.4 | 6.9 to 7.4 | 15.3 to 15.6 |
+| 48 full stacks | 9.2 to 9.3 | 7.1 to 7.8 | 6.5 to 6.9 |
+
+(`main` walked the whole chest in the first case as well: its window wanted four stacks and went on while they held too
+little.) The hint costs about 0.5 us where the walk would have been short and saves 8 us where it is long.
+
+`bench --check origin/main` (three rounds in turns, the maintainer's desktop, origin/main with issue #823):
+
+| | main | #824 |
+|---|---|---|
+| 100: script avg / p99 ms | 0.114 / 0.90 | 0.112 / 0.90 |
+| 1000: script avg / p99 ms | 0.192 / 0.99 | 0.186 / 0.98 |
+| 5000: script avg / p99 ms | 0.493 / 1.39 | 0.477 / 1.40 |
+| 5000: Lua alloc KB per tick | 53.30 | 53.41 |
+| 5000: mod heap alive kB | 59 220 | 59 680 |
+| items/s at 100 / 1000 / 5000 | 3329 / 33 270 / 165 100 | identical |
+
+Regressions beyond the noise: 0. The heap is 0.8 % larger at 5000: the hints, one number per key a bus took a part of
+(dropped when the bus takes all of the key, and with the record at an update of the mod).
+
+**Other callers of `N.remove_whole`** (unchanged, it still walks from slot 1): autocrafting collecting a machine's output,
+taking back or undoing its own hand-overs to a machine or a chest and returning a job's items
+(`scripts/fork-me-autocraft.lua`), and the surplus of an ME Interface's row (`scripts/fork-me-io.lua`). They take all of
+a key or what the mod put there itself, out of a machine's slots or the interface's own buffer, so the order does not show.
+
+**The test** (`lastslot.lua`): a storage bus on a chest with four full stacks of iron in scattered slots: three takes go
+out of the last stack only, a fourth empties it and goes on in the one before; items inserted into the partly used stack
+keep the hint, a new stack behind it is taken first, a hint made to pass with a stack behind it still ends with
+everything taken; six stacks from the front: only the sixth goes down; transport belts with a damaged stack in between
+and a tool with a used last stack: those stay (issues #84, #76); an import bus on copper plates (by count) and on
+transport belts (stack by stack, the damaged stack going in its turn as a damaged item, issue #102).

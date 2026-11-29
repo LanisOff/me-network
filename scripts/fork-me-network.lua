@@ -3928,78 +3928,86 @@ function M.remove_whole(inv, name, quality, count)
 	return count - left
 end
 
---- Take up to `count` items of `name` and `quality` out of an inventory spread over its stacks of them in turns, not
---- from the first slot on: the import bus and the storage bus (a chest that holds an item in several stacks keeps them
---- at about the same height instead of emptying the slots one by one from the top left). The walk starts at the slot
---- cursor `rec.even_at` and takes the next EVEN_WINDOW stacks of the key (more when they hold less than `count`); each
---- gives an equal share, what a stack cannot give is shared by the others, and the cursor moves to the slot after the
---- last stack that gave something, so the next removal starts with the stacks behind it and over a few removals every
---- stack goes down by about the same. The window keeps a removal at a few slot reads on a full chest (a walk of all 48
---- slots of a steel chest per visit cost the benchmark half its script time again). `whole`: only the whole stacks count
---- (M.plain_stack, as M.remove_whole). `have`, when the caller knows it: the plain items of the key in the inventory (all
---- of them wanted: one removal by count, no walk). One write per stack that gives something; the scratch lists are
---- module-level (no table per call). Returns the count removed.
+--- Issue #824: take up to `count` items of `name` and `quality` out of an inventory from its last slot first, as an inserter
+--- does: the import bus and the storage bus. The walk goes from the last slot towards the first and empties the last stack
+--- of the key before it touches the one before it, so a chest holds at most one partly used stack of an item and it is the
+--- last one. (`LuaInventory.remove` takes from the first slot on: measured in 2.1.25, four stacks of 50 in the slots 1, 4, 9
+--- and 20 less 60 leave 40 in slot 4 and slot 1 empty.) `whole`: only the whole stacks give (M.plain_stack, as
+--- M.remove_whole: a used, damaged or tagged stack stays, issues #76, #84, #479). `have`: the items of the key in the
+--- inventory by the engine's count (every stack of it); when all of them are wanted it is one removal by count, and so is an
+--- inventory of one slot.
+---
+--- The slot hint (`rec.lslot[key]`, in `storage` with the bus's record, so every peer walks alike): a chest filled from the
+--- front has its last stack of the key far from its last slot, and a walk from there reads every empty slot behind it (48
+--- reads on a steel chest, about 0.25 us each, per removal). So a removal remembers the slot of the stack the next one starts
+--- with and how many items of the key lay outside that stack. The next removal starts there only when the check holds: the
+--- slot still has the key and the count outside it is the same (what came since went into that stack, as the game's
+--- insertion does while it has room). Anything else, a new stack behind it included, walks from the last slot again. A cache
+--- only: should the check ever pass with a stack behind the hint, the walk finds too little below it, goes over the slots
+--- behind it as well and drops the hint. Inventories of up to HINT_MIN slots are walked without one. One number per key, no
+--- table per call. Returns the count removed.
 do                                                       -- (a block: the main chunk is at its limit of locals)
-local EVEN_WINDOW = 4
-local EVEN_STACK, EVEN_HAD, EVEN_LEFT, EVEN_SLOT = {}, {}, {}, {}
-function M.remove_even(inv, name, quality, count, rec, whole, have)
-	if count <= 0 then return 0 end
+local HINT_MIN = 4
+local HINT_SLOTS = 65536                                 -- (an inventory has at most 65535 slots: hint = outside x 65536 + slot)
+local Q = {}                                             -- (the item spec of the removal by count, reused: issue #115)
+function M.remove_last(inv, name, quality, count, whole, rec, key, have)
+	if count <= 0 or have <= 0 then return 0 end
 	local size = #inv
-	if size <= 1 or (have and not whole and have <= count) then
-		if whole then return M.remove_whole(inv, name, quality, count) end
-		return inv.remove{ name = name, quality = quality, count = count }
+	local hints = rec.lslot
+	if not whole and (size <= 1 or have <= count) then
+		if hints then hints[key] = nil end
+		Q.name, Q.quality, Q.count = name, quality, count
+		return M.bound(inv).remove(Q)
 	end
-	local start = rec.even_at or 1
-	if start > size then start = 1 end
-	local n, total = 0, 0
-	for j = 0, size - 1 do
-		local i = start + j
-		if i > size then i = i - size end
-		local stack = inv[i]
-		if stack.valid_for_read and stack.name == name and stack.quality.name == quality
-			and (not whole or M.plain_stack(stack, stack.prototype)) then
-			n = n + 1
-			local c = stack.count
-			EVEN_STACK[n], EVEN_HAD[n], EVEN_LEFT[n], EVEN_SLOT[n] = stack, c, c, i
-			total = total + c
-			if n >= EVEN_WINDOW and total >= count then break end
-		end
-	end
-	if n == 0 then return 0 end
-	local want = count < total and count or total
-	local left, active = want, n
-	while left > 0 and active > 0 do
-		local share = math.floor(left / active)
-		local extra = left - share * active
-		active = 0
-		for k = 1, n do
-			local h = EVEN_LEFT[k]
-			if h > 0 then
-				local take = share
-				if extra > 0 then
-					take = take + 1
-					extra = extra - 1
-				end
-				if take > h then take = h end
-				h = h - take
-				EVEN_LEFT[k] = h
-				left = left - take
-				if h > 0 then active = active + 1 end
-				if left <= 0 then break end
+	local start = size
+	local hint = hints and hints[key]
+	if hint then
+		local slot = hint % HINT_SLOTS
+		if slot <= size then
+			local stack = inv[slot]
+			if stack.valid_for_read and stack.name == name and stack.quality.name == quality
+				and (have - stack.count) * HINT_SLOTS + slot == hint then
+				start = slot
 			end
 		end
 	end
-	local last = EVEN_SLOT[1]
-	for k = 1, n do
-		local stack, h = EVEN_STACK[k], EVEN_LEFT[k]
-		if h ~= EVEN_HAD[k] then
-			if h <= 0 then stack.clear() else stack.count = h end
-			last = EVEN_SLOT[k]                           -- (the last stack in the walk that gave something)
+	local left, at, at_count = count, nil, 0
+	local i, low = start, 1
+	while true do
+		if i < low then
+			--- the end of the walk; with a hint that passed its check and too little below it: the slots behind it too
+			if left <= 0 or start >= size then break end
+			i, low, start = size, start + 1, size
+			if i < low then break end
 		end
-		EVEN_STACK[k], EVEN_HAD[k], EVEN_LEFT[k], EVEN_SLOT[k] = nil, nil, nil, nil
+		local stack = inv[i]
+		if stack.valid_for_read and stack.name == name and stack.quality.name == quality
+			and (not whole or M.plain_stack(stack, stack.prototype)) then
+			local c = stack.count
+			if left <= 0 then                                -- (the stack before the one just emptied: the next removal's start)
+				at, at_count = i, c
+				break
+			elseif c > left then
+				stack.count = c - left
+				at, at_count, left = i, c - left, 0
+				break
+			end
+			stack.clear()
+			left = left - c
+		end
+		i = i - 1
 	end
-	rec.even_at = last < size and last + 1 or 1
-	return want - left
+	local removed = count - left
+	if at and size > HINT_MIN then
+		if not hints then
+			hints = {}
+			rec.lslot = hints
+		end
+		hints[key] = (have - removed - at_count) * HINT_SLOTS + at
+	elseif hints then
+		hints[key] = nil
+	end
+	return removed
 end
 end
 

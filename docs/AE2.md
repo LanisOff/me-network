@@ -479,12 +479,12 @@ side). Open one to set up to 9 filters, items and fluids mixed (the window also 
 whether the bus uses its items, its fluids or both). On a machine with an inventory and fluid boxes (an assembling
 machine with a fluid recipe, a chemical plant) one bus does both; on a chest only items, on a tank only fluids.
 
-**How an ME Import Bus empties a chest**: an item that lies in several stacks is taken from the stacks in turns, a few
-at a time (the next four from where the last visit stopped, an equal share from each), so the stacks go down together
-instead of the chest emptying slot by slot from the top left. Items that go stack by stack (spoiling items, tools,
-items that can be damaged) are taken in turns: each visit starts at the slot after the one where the last stopped. The map
-setting **Buses take evenly from the stacks** (on by default) switches both off: then the game's removal by count, a little
-cheaper with very many buses on big chests. The ME Storage Bus does the same when the network takes from its chest.
+**How an ME Import Bus empties a chest** (issue #824): from the **last slot first**, as an inserter does. An item that
+lies in several stacks is taken out of its last stack (the one nearest the bottom right) until that is empty, and only
+then out of the one before it, so a chest has at most one partly used stack of an item, and it is the last one. Items that
+go stack by stack (spoiling items, tools, items that can be damaged) are taken in the same order. The ME Storage Bus does
+the same when the network takes from its chest. (Versions 0.7.3 to 0.7.5 took an item from its stacks in turns, with a
+map setting "Buses take evenly from the stacks"; both are gone.)
 
 **How far an ME Export Bus fills** (issue #382): a chest as far as it has room; a machine (an assembling machine, a furnace,
 a lab) gets a stack of each filtered item in its input, topped up again as it uses them. When the machine's recipe needs
@@ -572,8 +572,9 @@ like any bus, and that inventory becomes storage of the network. Facing a **stor
   chest about every quarter second (with more than 8 storage buses each less often: 50 buses, every 1.75 s). Until
   then the terminal may show a few items that are gone, or not yet show new ones; taking out always checks the chest
   first, so nothing is ever duplicated or promised from an empty chest.
-* **Taking out of the chest** goes over the stacks of the item in turns, as the ME Import Bus does (see "How an ME Import
-  Bus empties a chest"; the map setting **Buses take evenly from the stacks**).
+* **Taking out of the chest** starts at the last slot, as the ME Import Bus does (see "How an ME Import Bus empties a
+  chest", issue #824): the last stack of the item is emptied before the one before it is touched. A damaged stack and a
+  used tool stay where they are (the bus hands out whole items only), whatever their slot.
 * **Several storage buses with the same item take turns** (issue #823): buses that are alike for an item, that is of
   the same priority and either all with a filter for it or all without, are asked in turns when the network takes
   the item out. Each take starts at the next bus; a bus whose chest holds less than is asked for gives what it has and
