@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.7.7
+Date: 2026-11-29
   Changes:
     - ME Cable: a blueprint placed with super-force (Ctrl+Shift) over a straight line of ME Cable no longer cuts the line (issue #831). The game marks the cables under the blueprint for deconstruction; the cable standing at each side of the blueprint now becomes an ME Underground Cable, as with a cable dragged across an obstacle, so the network goes on under the blueprint once the robots have built it. The robots take the two cables and bring the two underground cables. Nothing changes when the ends would be further apart than the underground cable reaches, when the line turns under the blueprint, when the blueprint has an ME block or cable of its own on the line (it carries the line), or when an ME block stands beside one of the two end cables (an underground cable connects only at its open side, the block would lose the network). Undo of the paste takes the two underground cables away again.
   Bugfixes:
