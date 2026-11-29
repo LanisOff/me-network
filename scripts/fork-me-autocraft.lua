@@ -2903,6 +2903,21 @@ local function set_pos(job, entity)
 	if not (old and old.x == p.x and old.y == p.y) then job.pos = { x = p.x, y = p.y } end
 end
 
+--- Issue #827: a leased machine that stands at a full output (its status) gets its products collected. The hand-overs
+--- plan the output by the runs a machine holds (M.out_runs, the fluid boxes in M.top_up), but a machine can make more than
+--- its runs' products: with productivity the bonus products come on top (a chemical plant with productivity modules had
+--- 200 sulfuric acid in a box of 200 and one craft left that could not finish), and so can anything else that fills the
+--- output. Such a machine is never idle, so its lease never closed, and M.top_up collects only when it adds runs: with
+--- every run handed out the job waited forever. Collected as M.top_up does (a processing lease's products are credited to
+--- its step); the runs are counted when the lease closes. Called by the job's step for a lease that M.top_up left alone:
+--- one status read per such lease and step. Returns true when it collected.
+function M.unblock(job, net, lease)
+	local m = lease.machine
+	if m.status ~= defines.entity_status.full_output then return false end
+	collect_output(job, net, m, lease.fluid, lease.kind ~= "crafting" and lease.step or nil)
+	return true
+end
+
 --- Issue #557: top up a lease whose machine still works: when less than half a hand-over (M.machine_batch) is left of it, more
 --- runs go in (the products made so far are collected first, so the output slot has room), as far as the pool, the input
 --- slots and the output slot allow, and what it made so far counts as done. A fast machine then never waits for the job's
@@ -3149,6 +3164,8 @@ local function job_step(s, job, work)
 					close_lease(s, job, net, real)
 					progress = true
 				elseif not job.closing and M.top_up(job, net, real, step, s) then   -- (issues #557, #752: still working, nearly done)
+					progress = true
+				elseif M.unblock(job, net, real) then                 -- (issue #827: it stands at a full output)
 					progress = true
 				end
 				work.ops = work.ops - 1

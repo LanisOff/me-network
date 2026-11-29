@@ -242,6 +242,21 @@ if data.raw["recipe-category"]["crafting-with-fluid"] and data.raw.fluid.water a
 	})
 end
 
+--- me-network issue #827: a recipe shaped like sulfuric acid (100 water and an iron plate into 50 crude oil) of a quarter
+--- of a second for a chemical plant, with productivity allowed (fluidout.lua). Only where the vanilla category, machine,
+--- module, item and fluids are there.
+if data.raw["recipe-category"]["chemistry"] and data.raw.fluid.water and data.raw.fluid["crude-oil"]
+	and data.raw.item["iron-plate"] and data.raw["assembling-machine"]["chemical-plant"]
+	and data.raw.module["productivity-module-3"] then
+	data:extend({
+		{ type = "recipe", name = "zz-devcheck-827-acid", categories = { "chemistry" }, energy_required = 0.25,
+			enabled = false, allow_productivity = true, ingredients = { { type = "fluid", name = "water", amount = 100 },
+				{ type = "item", name = "iron-plate", amount = 1 } },
+			results = { { type = "fluid", name = "crude-oil", amount = 50 } },
+			icon = "__base__/graphics/icons/fluid/crude-oil.png", subgroup = "intermediate-product" },
+	})
+end
+
 --- me-network issue #752: two recipes of a tenth of a second for an assembling machine 3: a plate from water (a crafting
 --- pattern with a fluid) and a stick from a plate (a processing pattern), so a machine works off a hand-over in about a
 --- second (feeding.lua). Only where the vanilla categories and items are there.
