@@ -226,7 +226,10 @@ The rules (`scripts/fork-me-network.lua`, `insert_key` and `extract_key`):
 2. **Taking out** is the reverse: the **lowest priority** first; within one priority the unpartitioned cells
    before the partitioned ones.
 3. Same priority and same rule: the order the cells joined the network (drive by drive, slot by slot); cells
-   before storage buses when storing, storage buses before cells when taking out.
+   before storage buses when storing, storage buses before cells when taking out. When taking out, the **storage
+   buses** of the same priority and the same rule **take turns** (issue #823): each time the network takes an item
+   or fluid out, the next of them is asked first, so their chests or tanks go down together instead of one being
+   emptied before the next is touched. The cells keep their order.
 4. A **blacklist** (a storage bus with an Inverter Card) is not partitioned for anything: it takes what it lets in
    with the cells "with room" (rule 1, last), never before them for an item, unless it already holds the item. A
    filter with a Fuzzy Card counts as partitioned for its item in every quality.
@@ -571,6 +574,14 @@ like any bus, and that inventory becomes storage of the network. Facing a **stor
   first, so nothing is ever duplicated or promised from an empty chest.
 * **Taking out of the chest** goes over the stacks of the item in turns, as the ME Import Bus does (see "How an ME Import
   Bus empties a chest"; the map setting **Buses take evenly from the stacks**).
+* **Several storage buses with the same item take turns** (issue #823): buses that are alike for an item, that is of
+  the same priority and either all with a filter for it or all without, are asked in turns when the network takes
+  the item out. Each take starts at the next bus; a bus whose chest holds less than is asked for gives what it has and
+  the next one gives the rest. Eight chests of advanced circuits behind eight buses so go down together, within one
+  take of each other, instead of two of them being emptied while six stay full. The priorities still decide first: a
+  bus of a lower priority is emptied before the others, a bus with a filter for the item after the buses without one
+  (rule 2 of "Partitions and priorities"), and the cells of a priority after its buses. To empty one chest first, give
+  its bus a lower priority. The ME Logistic Storage Bus and the buses on tanks take part in the same way.
 * **A chest that refills** (an infinity chest, an inserter feeding it): when the network takes the last of an item type
   out of the chest, the bus looks at it again 5 ticks later, so the next stack is in the network (and the terminal) a
   fraction of a second after you took the first. Only for a bus that is not due within those 5 ticks, and bounded: a
@@ -621,6 +632,8 @@ fluid in that tank storage of the network (issue #3 of ME Network: this was the 
 * The network **stores into** the segment by the bus's **filters** (its fluid filters) and **priority**, together with
   the drives and the item storage buses (see "Partitions and priorities"): at the same priority the fluid cells are
   filled first and the tank is emptied first. A tank takes one fluid: a tank holding crude oil gets no water.
+  Several buses of the same priority whose segments hold the same fluid give it in turns, as the buses on chests do
+  (issue #823), so the tanks go down together.
 * **Mode**: read and write, read only, write only, as for the item storage bus; filters (fluids), "filter on
   extract", "From contents", "Clear" and the cards too (a Fuzzy Card does nothing for fluids). With an **Overflow
   Destruction Card** what does not fit into the segment is destroyed; a tank that holds another fluid or is at another

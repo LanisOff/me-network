@@ -2706,6 +2706,7 @@ local function ext_set(net, cid, cell, key, n)
 	if not (net and net.cells[cid] == cell) then return true end
 	local now = (net.items[key] or 0) + n - old
 	net.items[key] = now > ZERO and now or nil
+	if now <= ZERO and net.xturn then net.xturn[key] = nil end     -- (issue #823: the key left, its turn with it)
 	if n > 0 then idx_add(net, key, cid) else idx_del(net, key, cid) end
 	moved_key(net, key, n > old)
 	return true
@@ -3463,9 +3464,36 @@ local function extract_order(s, net, c, key)
 	return l
 end
 
+--- Issue #823: the end of the run of storage buses that starts at `order[i]`: the last following entry that is an
+--- external cell of the same priority `p` and the same rule (`part`: partitioned or not). The order is sorted by
+--- exactly these values, so the run's end is found by bisection (no walk over a long run, nothing allocated).
+local function run_end(net, order, i, n, p, part)
+	local cells = net.cells
+	local lo, hi = i + 1, n
+	while lo <= hi do
+		local mid = math.floor((lo + hi) / 2)
+		local cell = cells[order[mid]]
+		if cell and cell.ext and not cell.creative and (cell.priority or 0) == p and (cell.partition and true or false) == part then
+			lo = mid + 1
+		else
+			hi = mid - 1
+		end
+	end
+	return hi
+end
+
 --- (`skip(cell)`, issue #537: an external cell it returns true for is left out, as insert_key's)
+--- Issue #823: storage buses that are alike for the key (a run of the order: external cells of the same priority, all
+--- partitioned or all not) take turns. The walk of such a run starts at a place that moves on by one with every
+--- extraction that took something from it (net.xturn[key], saved: a loaded game goes on like the unbroken run), so
+--- the chests behind them go down together instead of one after the other. Everything else keeps its order.
 local function extract_key(net, key, count, skip)
-	if count <= 0 or not net.items[key] then return 0 end
+	if count <= 0 then return 0 end
+	if not net.items[key] then
+		local xt = net.xturn
+		if xt and xt[key] then xt[key] = nil end                   -- (the key left the network: its turn with it)
+		return 0
+	end
 	if net.chest then return CH.take(net, key, count) end          -- (issue #229: out of the ME Chest's cell only)
 	local s = state()
 	local left = count
@@ -3473,9 +3501,28 @@ local function extract_key(net, key, count, skip)
 	--- priority, unpartitioned before partitioned
 	local c = lookups(s, net)
 	local kept = 0                                     -- (issue #441: what creative cells gave; their counts stay)
-	for _, cid in ipairs(extract_order(s, net, c, key)) do
-		if left <= 0 then break end
+	local order = extract_order(s, net, c, key)    -- (a change makes a copy, holders_changed: this one stays as it is)
+	local n = #order
+	local i = 1
+	local rs, re, turn, took = 0, 0, 0, false          -- the run of storage buses being walked (rs..re), its start, what it gave
+	while i <= n and left > 0 do
+		local cid = order[i]
 		local cell = net.cells[cid]
+		if i > re and n > i and cell.ext and not cell.creative then
+			local nc = net.cells[order[i + 1]]
+			if nc and nc.ext then                       -- (the usual: one bus, or cells only, never gets here)
+				local e = run_end(net, order, i, n, cell.priority or 0, cell.partition and true or false)
+				if e > i then
+					local xt = net.xturn
+					rs, re, turn = i, e, (xt and xt[key] or 0) % (e - i + 1)
+				end
+			end
+		end
+		if i <= re then                                -- within a run: the entry whose turn it is
+			cid = order[rs + (i - rs + turn) % (re - rs + 1)]
+			cell = net.cells[cid]
+		end
+		i = i + 1
 		if skip and cell.ext and skip(cell) then
 		elseif cell.creative then                      -- issue #441: a creative cell gives the rest without end
 			kept = kept + left
@@ -3492,6 +3539,7 @@ local function extract_key(net, key, count, skip)
 				if not cell.items[key] then idx_del(net, key, cid) end
 				left = left - got
 				if left < ZERO then left = 0 end
+				if i - 1 <= re then took = true end
 				if not cell.items[key] and handler.emptied then handler.emptied(cell, key) end
 			end
 		else
@@ -3514,6 +3562,17 @@ local function extract_key(net, key, count, skip)
 	local now = (net.items[key] or 0) - (count - left) + kept
 	net.items[key] = now > ZERO and now or nil
 	if net.index[key] and next(net.index[key]) == nil then net.index[key] = nil end
+	if now <= ZERO then
+		local xt = net.xturn
+		if xt and xt[key] then xt[key] = nil end
+	elseif took then                                   -- the next extraction starts at the next bus of the run
+		local xt = net.xturn
+		if not xt then
+			xt = {}
+			net.xturn = xt
+		end
+		xt[key] = ((xt[key] or 0) + 1) % 2 ^ 31
+	end
 	if left < count then
 		if net.wait_room then net.room_pending = true end           -- (room may have appeared: the slow step wakes them)
 		moved_key(net, key, false)
@@ -6612,6 +6671,11 @@ remote.add_interface("gregtorio-me-network", {
 	--- fluids (issue #68, R2): by name, amounts may be fractional; issue #159: an optional temperature (nil: the default)
 	insert_fluid = function(entity, name, amount, temperature) return M.insert_fluid(M.network_of(entity), name, amount, temperature) end,
 	extract_fluid = function(entity, name, amount, temperature) return M.extract_fluid(M.network_of(entity), name, amount, temperature) end,
+	--- issue #823 (tests): the turn of the alike storage buses for an item (nil: none kept)
+	extract_turn = function(entity, name, quality)
+		local net = M.network_of(entity)
+		return net and net.xturn and net.xturn[key_of(name, quality)] or nil
+	end,
 	fluid_count = function(entity, name, temperature) return M.fluid_count(M.network_of(entity), name, temperature) end,
 	can_insert_fluid = function(entity, name, amount, temperature)
 		return M.can_insert_fluid(M.network_of(entity), name, amount, temperature)

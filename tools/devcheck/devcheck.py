@@ -1356,6 +1356,7 @@ RUNTIME_TESTS = (
     ("CHEST", "ME Chest (issue #229)"),
     ("SBUSMODE", "ME storage bus filter mode (issue #155)"),
     ("EVENLY", "import and storage bus take evenly from the stacks"),
+    ("BUSTURNS", "storage buses of the same priority take turns (issue #823)"),
     ("LSBUS", "ME logistic storage bus (issue #506)"),
     ("LIF", "ME logistic interface (issue #531)"),
     ("LIFAUTO", "ME logistic interface automatic mode (issue #537)"),
