@@ -5115,3 +5115,50 @@ each: 26 steps in 520 ticks, 1000 plates in a slot at once), 5 nuclear reactors 
 four speed modules, two runs of 150 plates into a chest (the chest's hand-over had the same limit: no run was ever handed
 out), and a pattern with two modular armors that stays refused. On `main` the three patterns are refused and no job
 starts.
+
+## Storage buses of the same priority take turns (issue #823)
+
+`extract_key` walked the extraction order of a key (`xs`: priority, storage buses before cells, unpartitioned before
+partitioned, then the cell id) from its first entry at every extraction, so the bus with the lowest cell id gave until
+its chest was empty. Now a **run** of that order (consecutive external cells of the same priority, all partitioned or
+all not) is walked rotated: entry `rs + (i - rs + turn) % m`, with `turn = net.xturn[key] % m`, and the counter moves
+on by one after an extraction that took something from a run. It is in `storage` (the save and load check of `runtime`
+passes with the test in the map) and dropped when the key leaves the network.
+
+Cost: nothing is allocated per extraction (one table `net.xturn` per network that ever had such a run, one number per
+key) and no handler is called more often: the walk still stops at the first bus that gives everything. The order with
+one holder, or with a cell first, takes one comparison more than before. A run is recognised by its second entry and
+its end found by bisection in the sorted list (`run_end`: `log2(n)` cell lookups, 7 for a run of 68), never by walking
+it. The fluid side and the ME Logistic Storage Bus are external cells too and go through the same walk; no special
+case.
+
+**The extraction alone** (a probe in the test map, Factorio 2.1.25, the maintainer's desktop: 1000 calls of the remote
+`extract` for one iron plate each, three rounds; the remote call is part of both numbers):
+
+| alike storage buses that hold the item | main | #823 |
+|---|---|---|
+| 4 (first round) | 21.9 us per extraction | 20.5 us |
+| 68 | 19.2 to 19.6 us, 8 of the 68 chests touched | 19.8 to 23.2 us (21.2 on average), all 68 touched |
+
+So about 2 us more per extraction at a long run, which is the bisection and 68 inventories taking turns instead of
+one being read again and again; at a short run the difference is below the noise.
+
+`bench --check origin/main` (three rounds in turns, the maintainer's desktop):
+
+| | main | #823 |
+|---|---|---|
+| 100: script avg / p99 ms | 0.100 / 0.82 | 0.103 / 0.83 |
+| 1000: script avg / p99 ms | 0.167 / 0.88 | 0.170 / 0.89 |
+| 5000: script avg / p99 ms | 0.492 / 1.44 | 0.489 / 1.41 |
+| 5000: Lua alloc KB per tick | 53.31 | 53.30 |
+| 5000: mod heap alive kB | 59 220 | 59 220 |
+| 5000: items/s, fluid/s, provider crafts/s, latencies, starved arrivals | | identical |
+
+No number is beyond the noise; the throughput per kind of endpoint is identical at every size.
+
+**The test** (`busturns.lua`): four storage buses without a filter at priority 0 on chests of 400 iron plates, one with
+a filter, one at priority -5 with 100, a cell with 50. 100 come from the lower priority alone; eight takes of 10 leave
+380 in each of the four chests (on `main`: 320/400/400/400); three more keep them within 10 of each other; a chest
+with less than is asked for gives what it has and the next bus the rest; the bus with a filter is touched only when
+the four are empty and the cell only after it; the turn is gone when the item has left the network; two tanks of
+10 000 water behind two buses hold 8000 each after four takes of 1000 (on `main`: 6000 and 10 000).
