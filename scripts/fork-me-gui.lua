@@ -489,7 +489,11 @@ function M.open_window(player, name, caption, tags, pane)
 		tooltip = { "gui.close-instruction" }, tags = M.act("close") }
 	local body = main.add{ type = "flow", name = "fork_me_body", direction = "horizontal" }
 	body.style.horizontal_spacing = 12
-	if pane ~= false then build_pane(body, windows[name] and windows[name].hint, player) end
+	if pane ~= false then
+		local hint = windows[name] and windows[name].hint
+		if type(hint) == "function" then hint = hint(M.entity_by_unit(t.unit)) end   -- (issue #835: the block's own line)
+		build_pane(body, hint, player)
+	end
 	local inner = body.add{ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" }
 	inner.style.vertically_stretchable = true
 	local content = inner.add{ type = "flow", name = "fork_me_content", direction = "vertical" }
@@ -910,7 +914,7 @@ function M.on(act, fn) actions[act] = fn end
 --- its block: shift = function(entity, stack, inventory) (where a shift-clicked stack of the player's inventory goes;
 --- returns the reason when the block takes none of it) and click = function(entity, slot, cursor, inventory, shift)
 --- (a click on the block's slot; returns the reason of a refusal, nothing moves then); optional hint (a line under
---- the pane's caption), control = function(entity,
+--- the pane's caption; issue #835: or function(entity) returning it, for a window two kinds of block open), control = function(entity,
 --- stack, inventory) (control + click: every stack of that item) and message = function(reason) (the refusal's text)
 function M.window(name, def)
 	windows[name] = def

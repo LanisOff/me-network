@@ -3147,6 +3147,7 @@ remote.add_interface("gregtorio-me-gui", {
 		local title, help = G.find(frame, "fork_me_pane_title"), G.find(frame, "fork_me_remote_help")
 		return { open = sp.gui.screen.fork_me_window == frame, opened = sp.opened == frame,
 			pane_title = title and title.caption and title.caption[1], pane_help = help and help.caption and help.caption[1],   -- (issue #749)
+			pane_hint = title and type(title.tooltip) == "table" and title.tooltip[1] or nil,                          -- (issue #835)
 			inventory_bound = el ~= nil and el.inventory == G.player_inventory(sp),
 			cursor_transfer = el and el.handle_cursor_transfer, slots_per_row = el and el.slots_per_row }
 	end,
