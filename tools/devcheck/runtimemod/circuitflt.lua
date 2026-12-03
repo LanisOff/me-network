@@ -296,6 +296,8 @@ return function(H)
 			if M then
 				M.set_recipe(RECIPE)
 				M.get_or_create_control_behavior().circuit_read_ingredients = true
+				--- (E's first phases took every iron plate of the network into chest A: the machine's plates come in now)
+				remote.call(NET, "insert", EA, "iron-plate", 50)
 				wire(EA, M, RED)
 				remote.call(IO, "set_bus_circuit", EA, true)
 				st.machine = true
@@ -325,7 +327,7 @@ return function(H)
 				local inv = M and M.get_inventory(defines.inventory.crafter_input)
 				local made = M and (M.products_finished > 0 or M.is_crafting())
 				expect(inv and (inv.get_item_count("iron-plate") > 0 or made), "the bus feeds the machine its ingredients: "
-					.. line(inv and inv.get_contents()))
+					.. line(inv and inv.get_contents()) .. " (the network: " .. remote.call(NET, "count", EA, "iron-plate") .. " iron plates)")
 				expect(inv and inv.get_item_count("copper-plate") == 0, "and nothing else")
 			end
 			return finish()

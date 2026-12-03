@@ -1342,6 +1342,7 @@ RUNTIME_TESTS = (
     ("SINGFLUID", "Singularity cell for fluids (issue #562)"),
     ("FASTCRAFT", "Fast machines kept busy (issue #557)"),
     ("OVERSTACK", "Recipes above a stack (issue #815)"),
+    ("SHARE", "ME export buses sharing a scarce item (issue #836)"),
     ("BIGFLUID", "Fluid above the prototype's box (issue #821)"),
     ("FLUIDOUT", "A job on a machine with a full fluid output (issue #827)"),
     ("ASMNET", "ME Molecular Assembler carries the network (issue #560)"),

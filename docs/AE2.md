@@ -486,12 +486,24 @@ go stack by stack (spoiling items, tools, items that can be damaged) are taken i
 the same when the network takes from its chest. (Versions 0.7.3 to 0.7.5 took an item from its stacks in turns, with a
 map setting "Buses take evenly from the stacks"; both are gone.)
 
-**How far an ME Export Bus fills** (issue #382): a chest as far as it has room; a machine (an assembling machine, a furnace,
-a lab) gets a stack of each filtered item in its input, topped up again as it uses them. When the machine's recipe needs
-more than that, the bus fills it to **two crafts** of the recipe, as an inserter does: a recipe that takes 200 of an item
-that stacks to 100 gets 400, so it starts and the next craft is ready. A machine without a recipe takes nothing. Several
-export buses on one machine count what it holds already, so together they never fill it past that level; they only fill
-it faster.
+**How far an ME Export Bus fills** (issues #382, #836): a chest as far as it has room. A crafting machine (an assembling
+machine, a furnace) with a recipe gets what the recipe uses of each filtered item in **30 seconds** at the machine's speed
+(modules and beacons count), at most a stack, topped up again as it uses them: a recipe of one plate per half second in a
+machine of speed 0.75 keeps 45 plates, whatever the stack size, so a stack size mod no longer lets one machine take
+thousands. The level is never below **two crafts** of the recipe, as an inserter does: a recipe that takes 200 of an item
+that stacks to 100 gets 400, so it starts and the next craft is ready. A lab, a machine without a recipe and an item its
+recipe does not use: a stack. A machine without a recipe takes nothing. The bus looks at the machine's recipe and speed
+again every 10 seconds (and at once when it faces a new machine), so a recipe changed by hand gets its level within that.
+Several export buses on one machine count what it holds already, so together they never fill it past that level; they only
+fill it faster.
+
+**Export buses share a scarce item** (issue #836, asked for by SickVendetta). Each export bus serves the one machine it
+faces, so several machines need one bus each. While the network holds less of an item than a bus would put into its
+machine, the bus fills the machine only up to **two crafts** and leaves the rest for the others; one that holds its two
+crafts already takes nothing on that visit and comes back when they run low. When the network has more again, every machine
+is filled up to its level. The buses that wait for an item that ran out take it in turns when it comes in: the one that
+went first last time goes last, so no bus wins every round because it was built first. No card or setting is needed. (The
+Equal Distribution Card does not do this: it splits a storage cell's bytes between its types.)
 
 The filter buttons of the buses open the same picker (items with their quality, and fluids), right click empties a
 filter. Since issue #291 an item filter can name a quality: the import bus then takes only that quality of the item, the

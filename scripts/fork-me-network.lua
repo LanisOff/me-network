@@ -1690,15 +1690,44 @@ local function stays(nodes, net, unit)
 	return not node or node.net == net.id
 end
 
+--- Issue #836: the waiters of a key that came in wake in turns. The ones woken first are visited first and take what came in,
+--- so with a fixed order (by unit number) the block built first won every round while the key was scarce (four export buses
+--- into four machines: the first one filled, the others starved). The order starts after the unit that went first the last
+--- time (net.wturn[key], saved: a loaded game goes on like the unbroken run, as net.xturn of issue #823); a key with one
+--- waiter keeps no turn. The units are sorted as before, so the order is still the same in every peer.
 local function fire(net, waits, key)
 	local w = waits[key]
 	if not w then return end
 	waits[key] = nil
 	local units = {}
 	for unit in pairs(w) do units[#units + 1] = unit end
-	table.sort(units)
+	local n = #units
+	local first = 1
+	if n > 1 then
+		table.sort(units)
+		if waits == net.wait_in then
+			local wt = net.wturn
+			if not wt then
+				wt = {}
+				net.wturn = wt
+			end
+			local last = wt[key]
+			if last then
+				first = n + 1
+				for i = 1, n do
+					if units[i] > last then
+						first = i
+						break
+					end
+				end
+				if first > n then first = 1 end
+			end
+			wt[key] = units[first]
+		end
+	end
 	local nodes = state().nodes
-	for _, unit in ipairs(units) do
+	for j = 0, n - 1 do
+		local unit = units[(first - 1 + j) % n + 1]
 		local f = M.wakers[w[unit]]
 		if f and stays(nodes, net, unit) then f(unit) end
 	end
