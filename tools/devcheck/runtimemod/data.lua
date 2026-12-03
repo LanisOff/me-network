@@ -136,6 +136,27 @@ do
 			results = { { type = "item", name = "zz-devcheck-hot-token", amount = 1 } } } })
 end
 
+--- me-network issue #836 (sharebus.lua): a part that stacks to 5000 (a stack size mod's numbers), a recipe that uses one per
+--- half a second and a machine of its own category without power needs (an assembling machine 2: speed 0.75); the product
+--- stacks to 1000, so the machines never stop for a full output during the test
+do
+	local m = table.deepcopy(data.raw["assembling-machine"]["assembling-machine-2"])
+	m.name = "zz-devcheck-share-machine"
+	m.crafting_categories = { "zz-devcheck-share" }
+	m.crafting_speed = 0.75
+	m.energy_source = { type = "void" }
+	m.minable = nil
+	m.next_upgrade = nil
+	m.fast_replaceable_group = nil
+	local icon = "__base__/graphics/icons/iron-gear-wheel.png"
+	data:extend({ { type = "recipe-category", name = "zz-devcheck-share" }, m,
+		{ type = "item", name = "zz-devcheck-share-part", icon = icon, stack_size = 5000, subgroup = "intermediate-product" },
+		{ type = "item", name = "zz-devcheck-share-token", icon = icon, stack_size = 1000, subgroup = "intermediate-product" },
+		{ type = "recipe", name = "zz-devcheck-share", categories = { "zz-devcheck-share" }, energy_required = 0.5, enabled = true,
+			icon = icon, subgroup = "intermediate-product", ingredients = { { type = "item", name = "zz-devcheck-share-part", amount = 1 } },
+			results = { { type = "item", name = "zz-devcheck-share-token", amount = 1 } } } })
+end
+
 --- me-network issue #629 (p2p.lua): a machine of its own category without power needs (an assembling machine 2 with its
 --- fluid boxes, twice as fast) and three recipes of it, one product each: iron plate (items only), water (fluid only), both
 do

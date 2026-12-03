@@ -31,8 +31,10 @@
 ---     target is resolved, and kept with it (scripts/fork-me-targets.lua): an inventory of the bus's kind, fluid
 ---     boxes, or both (a machine with a fluid recipe). The import bus pulls items from the entity's output
 ---     (assembler, furnace result, chest) and fluid from its output boxes (a tank: every box); the export bus
----     puts its filtered items into the entity's input (machine: up to one stack each, a crafting machine up to two
----     crafts of its recipe when that is more, issue #382; chest: as far as it has room) and its filtered fluids into
+---     puts its filtered items into the entity's input (a crafting machine with a recipe: what the recipe uses in
+---     BUFFER_SECONDS, at most a stack and at least two crafts, issues #382, #836, and only up to the two crafts while the
+---     network holds less than the bus would take; a lab or a machine without a recipe: a stack; chest: as far as it has
+---     room) and its filtered fluids into
 ---     the input boxes or the tank. Up to MAX_FILTERS filters (issue #413: 9 more per Capacity Card), items and
 ---     fluids mixed (keys: item name, "fluid/<name>", "fluid/<name>@<degrees>"), split into an item and a fluid set when they are set
 ---     (import: none = everything, items and fluids; export: none = nothing). Kept in blueprints (tag
@@ -282,7 +284,8 @@ local function stack_of(name)
 	return v
 end
 
---- issue #382: what one craft of recipe `recipe` uses of item `name` (0: none), cached per load by recipe and item
+--- issue #382: what one craft of recipe `recipe` uses of item `name` (0: none), cached per load by recipe and item; the
+--- recipe's time (energy) under the key 1 (issue #836)
 local need_cache = {}
 local function need_of(recipe, name)
 	local byr = need_cache[recipe]
@@ -292,26 +295,40 @@ local function need_of(recipe, name)
 		for _, ing in pairs(proto and proto.ingredients or {}) do
 			if ing.type == "item" then byr[ing.name] = (byr[ing.name] or 0) + ing.amount end
 		end
+		byr[1] = proto and proto.energy or 0.5
 		need_cache[recipe] = byr
 	end
-	return byr[name] or 0
+	return byr[name] or 0, byr[1]
 end
 
---- Issue #382: what an export bus tops item `name` up to in machine `t` (T.SLOTTED): a stack of it, or two crafts of the
---- machine's recipe when that is more (as an inserter does), so a recipe that needs more than a stack of an item starts.
---- `recipe`: the recipe's name, false for none (a lab, an idle machine), nil when not looked up yet (one engine call that
---- makes two objects: the callers ask only when the machine holds a stack already). Returns the level and the recipe.
-local function machine_level(t, name, recipe)
-	local level = stack_of(name)
-	if recipe == nil then
-		local r = t.type ~= "lab" and t.get_recipe()
+--- Issue #836: the seconds of crafting an export bus keeps in a crafting machine (its level), at most a stack; and how often
+--- (ticks) a bus looks at its machine's recipe and speed again (kept in its record: rec.mr, rec.ms, rec.mt)
+local BUFFER_SECONDS = 30
+local MACHINE_LOOK = 600
+
+--- Issue #382, issue #836: what an export bus tops item `name` up to in machine `t` (T.SLOTTED) and its floor. A crafting
+--- machine with a recipe that uses the item: what the recipe uses of it in BUFFER_SECONDS at the machine's speed, at most a
+--- stack (a stack size mod made one machine take thousands while the machines beside it got nothing), and never less than
+--- two crafts (as an inserter does: a recipe that needs more than a stack of an item starts, #382 and #815); the floor is the
+--- two crafts. A lab, a machine without a recipe or one whose recipe does not use the item: a stack, the floor the same. The
+--- recipe and the speed are looked up once in MACHINE_LOOK ticks per bus (`rec`; a new target looks again at once).
+local function machine_level(rec, t, name)
+	local stack = stack_of(name)
+	if t.type == "lab" then return stack, stack end
+	local recipe = rec.mr
+	if recipe == nil or game.tick >= (rec.mt or 0) then
+		local r = t.get_recipe()
 		recipe = r and r.name or false
+		rec.mr, rec.ms, rec.mt = recipe, recipe and t.crafting_speed or nil, game.tick + MACHINE_LOOK
 	end
-	if recipe then
-		local n = 2 * need_of(recipe, name)
-		if n > level then level = n end
-	end
-	return level, recipe
+	if not recipe then return stack, stack end
+	local need, energy = need_of(recipe, name)
+	if need <= 0 then return stack, stack end
+	local floor = 2 * need
+	local buf = math.ceil(need * (rec.ms or 1) * BUFFER_SECONDS / math.max(energy, 1 / 60))
+	local level = buf < stack and buf or stack
+	if level < floor then level = floor end
+	return level, floor
 end
 
 --- Scratch tables (issue #38, lever 4): the API copies the arguments of a call, so one table serves every call of its
@@ -1567,6 +1584,7 @@ local function target_of(rec)
 	local e = rec.entity
 	if t and t.valid and rec.dir == e.direction then return t end
 	rec.target, rec.dir, rec.t_inv, rec.t_fluid = nil, e.direction, nil, nil
+	rec.mr, rec.ms, rec.mt = nil, nil, nil                   -- (issue #836: the new target's recipe is looked up at once)
 	local table_ = IMPORTS[rec.kind] and T.OUTPUT or T.INPUT
 	for _, o in pairs(e.surface.find_entities_filtered{ position = T.front(e) }) do
 		if o.valid and not T.is_me(o) then
@@ -1732,7 +1750,6 @@ local function export_items(rec, net, t, cap, info)
 	local inv = T.inventory(t, rec.t_inv)
 	if not inv then return 0 end
 	local machine = T.SLOTTED[t.type]
-	local recipe                                          -- (issue #382: the machine's, looked up once a visit when needed)
 	local moved = 0
 	local tgt = rec.tgt
 	if not tgt then
@@ -1773,16 +1790,20 @@ local function export_items(rec, net, t, cap, info)
 			if prev and prev > 0 and have == 0 then info.starved = true end
 			local used = prev and prev - have or 0
 			local want = cap - moved
+			local share = false
 			if machine then
-				--- a stack, and once it holds a stack, two crafts of its recipe when that is more (issue #382); every bus
-				--- counts what the machine holds, so several buses on one machine never fill it past that
-				local room = stack_of(name) - have
-				if room <= 0 and recipe ~= false then
-					local level
-					level, recipe = machine_level(t, name, recipe)
-					room = level - have
+				--- its level (issue #382, issue #836: machine_level); every bus counts what the machine holds, so several buses
+				--- on one machine never fill it past that
+				local level, floor = machine_level(rec, t, name)
+				local room = level - have
+				if room < want then want = room end
+				--- issue #836: while the network holds less than this bus would take (the key is scarce), a machine is topped up
+				--- to its floor only: every bus that exports the key into a machine gets its share before one gets its buffer.
+				--- One that holds its floor already takes nothing this visit and comes back when that runs low (no wait)
+				if want > 0 and have + want > floor and not rec.conly and N.count_key(net, key) < want then
+					want = floor - have
+					share = true
 				end
-				want = math.min(want, room)
 			end
 			local got = 0
 			if want > 0 and rec.conly and rec.ccard then
@@ -1799,6 +1820,8 @@ local function export_items(rec, net, t, cap, info)
 						info.blocked = true                          -- the target takes nothing: full
 					end
 				end
+			elseif share and want <= 0 then
+				info.share = true                                -- (issue #836: at its floor while the key is scarce)
 			elseif want > 0 then
 				got = N.extract_to(net, inv, key, want)          -- (a plain name: normal quality)
 				if got <= 0 then
@@ -2069,7 +2092,7 @@ function M.bus_step(rec, dt, u)
 	local info = INFO
 	info.time, info.dt = math.huge, ticks
 	info.held, info.main, info.slots, info.netfull, info.nokey, info.blocked, info.starved = nil, nil, nil, nil, nil, nil, nil
-	info.temperature, info.cwait = nil, nil
+	info.temperature, info.cwait, info.share = nil, nil, nil
 	if rec.cnext and game.tick >= rec.cnext then rec.cnext = nil end     -- (issue #411: a retry is due now)
 	--- (issue #413: an import bus with an Inverter Card takes everything its filters do not name, items and fluids)
 	local has_items = rec.t_inv and (rec.all or rec.binv or #rec.filters > 0 or rec.gf ~= nil)
@@ -2081,6 +2104,10 @@ function M.bus_step(rec, dt, u)
 	rec.status, rec.tstat = "ok", nil
 	local moved = items + fluid
 	local full = items >= icap or fluid >= fcap - EPS
+	if moved <= 0 and info.share then
+		--- issue #836: a machine at its floor while its key is scarce: back when what it holds runs low (no block, no wait)
+		return 0, false, Sched.headroom(info.time, false, MIN_INTERVAL, MAX_CATCH_UP, rec.sh), nil, info.starved or false, net, info.time
+	end
 	if moved <= 0 then
 		if not (has_items or has_fluid) then return 0, false, nil, "unset", false, net end
 		if info.netfull then return 0, false, nil, "net-full", false, net end
@@ -2465,7 +2492,6 @@ local function probe_work(rec)
 		if inv then
 			local machine = T.SLOTTED[t.type]
 			local lab = t.type == "lab"
-			local recipe
 			for _, key in ipairs(rec.filters) do
 				local name, q = filter_item(key)
 				if prototypes.item[name] then
@@ -2477,13 +2503,7 @@ local function probe_work(rec)
 					if machine then
 						--- (a lab takes only the packs it uses: a filter it refuses is no work, however empty its slot)
 						local c = inv.get_item_count(item)
-						if c < stack_of(name) then
-							if not lab or inv.can_insert(item) then return true end
-						elseif recipe ~= false then
-							local level
-							level, recipe = machine_level(t, name, recipe)   -- (issue #382: two crafts of its recipe)
-							if c < level then return true end
-						end
+						if c < machine_level(rec, t, name) and (not lab or inv.can_insert(item)) then return true end   -- (issues #382, #836)
 					elseif inv.can_insert(item) then
 						return true
 					end
