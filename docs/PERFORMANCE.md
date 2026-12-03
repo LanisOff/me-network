@@ -5249,3 +5249,53 @@ provider crafts 15.78 per second and the machines' utilisation identical; regres
 **The test** (`fluidout.lua`): 20 runs of a recipe shaped like sulfuric acid at a chemical plant with productivity
 modules. Without the change the job stops at 19 of 20 with 200 in the plant's box and a craft at full progress; with it
 the job ends after 590 ticks with 1300 (the runs and the bonus), the plant having stood at a full output twice.
+
+## Export buses share a scarce item (issue #836)
+
+An export bus filled a crafting machine to a stack of each item (two crafts when that was more, issue #382), and the
+waiters of a key woke by unit number, so while a key came in slower than the machines used it the bus built first took
+everything, and with a stack size mod (5000) one machine held minutes of input while the others stood. Of the three parts
+the issue proposed, all three went in, each because the other two do not cover its case:
+
+- **The level from the recipe** (`machine_level`): what the recipe uses in `BUFFER_SECONDS` (30) at the machine's
+  `crafting_speed`, at most a stack, never below two crafts. Alone it bounds what one machine holds, but the bus woken
+  first still takes up to that level of every arrival. In the base game most recipes of an assembling machine use a stack
+  or more in 30 s, so the level is the stack as before and a visit's interval (half the time the buffer lasts) is about
+  the same; a slow recipe keeps less and is visited a little more often. The recipe and speed are read once per
+  `MACHINE_LOOK` (600) ticks per bus (`rec.mr`, `rec.ms`, `rec.mt`, in `storage`: the schedule after a save and load is
+  the unbroken run's), not at every visit: before, `get_recipe` ran only when the machine held a stack.
+- **The floor while the key is scarce**: when `N.count_key` (a table read) is below what the bus would take, it fills to
+  two crafts only. A machine at its floor takes nothing and is visited again by the headroom rule (when its floor runs
+  low); it registers no wait, so an arrival does not wake every machine that is already supplied.
+- **The wake order in turns** (`fire`, `net.wturn[key]`, in `storage`): only for `wait_in` with more than one waiter; one
+  number per key, the units sorted as before, the start after the one that went first last time. Without it the floor
+  alone still lets the same bus take the first two crafts of every arrival.
+
+No periodic task and nothing per tick were added; the costs are per visit of an export bus into a machine (one table read,
+one cached lookup) and per wake of two or more waiters (one scan of the sorted units).
+
+**Cost.** `bench --check HEAD` (`main` at 7c3dc3c, in turns, Factorio 2.1.25 headless in a cloud container, so the noise is
+larger than on the maintainer's desktop). The first run had the working copy's rounds at 100 next to a download in the
+same container (script 0.292 against 0.223 ms, the burst removal 89 against 65 ms, flagged); size 100 again on its own with
+five rounds gave the row below.
+
+| | main | #836 |
+|---|---|---|
+| 100: script avg / p99 ms (5 rounds) | 0.233 / 2.27 | 0.230 / 2.27 |
+| 100: burst build / remove ms | 52.5 / 64.7 | 55.0 / 65.1 |
+| 1000: script avg / p99 ms (3 rounds) | 0.436 / 2.44 | 0.422 / 2.41 |
+| 5000: script avg / p99 ms (3 rounds) | 1.150 / 4.12 | 1.128 / 3.71 |
+| 5000: ticks over 5 ms | 21 | 14 |
+| 5000: Lua alloc KB per tick | 53.41 | 53.42 |
+| 5000: mod heap alive kB | 59 700 | 59 700 |
+| every size: items/s, fluid/s, provider crafts/s, latencies, starved arrivals, pair machines' utilisation | | identical |
+
+No number is beyond the noise. The scene's machines (`pair`) are fed from millions of raw materials, so the floor never
+applies there and their recipes (gears, cables, circuits in an assembling machine 2) use a stack or more in 30 s: the
+throughput per kind of endpoint is identical.
+
+**The test** (`sharebus.lua`): a part that stacks to 5000, four machines of speed 0.75 on a recipe of one part per half
+second (1.5 a second each), one export bus each; two parts come in every 30 ticks (4 a second for the 6 the machines use).
+On `main` the first two machines crafted 21 and 4 times and the other two nothing, and they held 127 to 191 parts; with
+the change they crafted 18, 15, 12 and 10 times while the part was scarce, none held more than its level (45), and after
+600 parts came in at once each was filled to its level. The network, the inputs and the crafts add up to what came in.

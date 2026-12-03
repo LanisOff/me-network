@@ -31,8 +31,10 @@
 ---     target is resolved, and kept with it (scripts/fork-me-targets.lua): an inventory of the bus's kind, fluid
 ---     boxes, or both (a machine with a fluid recipe). The import bus pulls items from the entity's output
 ---     (assembler, furnace result, chest) and fluid from its output boxes (a tank: every box); the export bus
----     puts its filtered items into the entity's input (machine: up to one stack each, a crafting machine up to two
----     crafts of its recipe when that is more, issue #382; chest: as far as it has room) and its filtered fluids into
+---     puts its filtered items into the entity's input (a crafting machine with a recipe: what the recipe uses in
+---     BUFFER_SECONDS, at most a stack and at least two crafts, issues #382, #836, and only up to the two crafts while the
+---     network holds less than the bus would take; a lab or a machine without a recipe: a stack; chest: as far as it has
+---     room) and its filtered fluids into
 ---     the input boxes or the tank. Up to MAX_FILTERS filters (issue #413: 9 more per Capacity Card), items and
 ---     fluids mixed (keys: item name, "fluid/<name>", "fluid/<name>@<degrees>"), split into an item and a fluid set when they are set
 ---     (import: none = everything, items and fluids; export: none = nothing). Kept in blueprints (tag
