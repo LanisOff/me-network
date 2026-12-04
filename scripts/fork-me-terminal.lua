@@ -1143,8 +1143,22 @@ end
 
 --- issue #28: shift + click in the inventory pane stores the stack, control + click every stack of that item
 G.window("terminal", { open = open, refresh = function(player, frame) return M.refresh(player, frame) end,
-	entities = { "me-terminal", "chest" }, hint = { "fork-me-gui.store-help" },
+	entities = { "me-terminal", "chest" },
+	--- issue #835: an ME Chest's pane names its cell slot
+	hint = function(entity)
+		if entity and entity.valid and N.kind_of(entity.name) == "chest" then return { "fork-me-terminal.chest-store-help" } end
+		return { "fork-me-gui.store-help" }
+	end,
 	shift = function(entity, stack, inv)
+		--- issue #835: a storage cell into an ME Chest's empty cell slot, as AE2's ME Chest does (the slot's own click needs the
+		--- hand, which remote view and a space platform do not have); with the slot taken it is stored like any stack
+		if N.kind_of(entity.name) == "chest" and N.cell_spec(stack.name) then
+			local info = N.chest_info(entity)
+			if info and not info.cell then
+				local _, why = N.insert_cell(entity, stack, 1)
+				return why
+			end
+		end
 		if stack.name == VC.NAME and VC.inventory(entity, inv and inv.valid and inv.player_owner or nil) then   -- (issue #440)
 			return VC.shift_in(entity, stack, inv)
 		end

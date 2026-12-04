@@ -10,7 +10,10 @@
 --- * in remote view of a planet: the character's inventory and the remote view lines, as before (issues #176, #177);
 --- * a storage cell in the hub: a plain click on it in the pane (the remote view's click) puts it into the drive; a click
 ---   on the filled drive slot takes it back into the hub; with a full hub it stays in the drive ("inventory-full");
---- * the workbench's cell slot and its window's pane the same way.
+--- * the workbench's cell slot and its window's pane the same way;
+--- * issue #835: an ME Chest on the platform: its window's pane names its cell slot, a click on a cell in the hub puts it
+---   into the chest's empty cell slot (the window's shift handler), a second cell with the slot taken goes the old way (stored,
+---   or refused and left in the hub), the installed cell stays.
 --- Without Space Age: nothing to check.
 --- Loaded by control.lua: require("platformhub")(H) returns { setup, tick, running }.
 
@@ -63,8 +66,9 @@ return function(H)
 		local ctrl = me_place(s, fails, "platform", "me-network-controller", 1, 12)
 		local drive = me_place(s, fails, "platform", "me-drive", 2.5, 11.5)
 		local bench = me_place(s, fails, "platform", "me-cell-workbench", 6.5, 11.5)
+		local chest = me_place(s, fails, "platform", "me-chest", -8.5, 15.5)         -- (issue #835: on its own, no cell)
 		for _, f in ipairs(fails) do problems[#problems + 1] = f end
-		if not (ctrl and drive and bench) then return finish(problems) end
+		if not (ctrl and drive and bench and chest) then return finish(problems) end
 
 		local g = function(fn, ...) return remote.call(GUI, fn, ...) end
 		local hub_inv = hub.get_inventory(defines.inventory.hub_main)
@@ -129,11 +133,43 @@ return function(H)
 		why, out = g("block_click", bench, 1, c, inv, remote_view)
 		expect(why == nil and out == "out" and hub_inv.get_item_count(CELL) == 1, "the workbench's cell back into the hub: " .. tostring(why))
 
+		hub_inv.clear()
+
+		--- issue #835: the ME Chest's cell slot from the hub through its window's shift handler
+		view = g("stand_in_open_window", "on-platform", "terminal", chest.unit_number)
+		expect(view and view.pane_title == "fork-me-gui.platform-hub" and view.pane_hint == "fork-me-terminal.chest-store-help",
+			"the chest's window on the platform: " .. serpent.line(view))
+		g("stand_in_close_window", "on-platform", false)
+		view = g("stand_in_open_window", "on-platform", "drive", drive.unit_number)
+		expect(view and view.pane_hint == nil, "the drive's window keeps its pane without the chest's line: " .. serpent.line(view))
+		g("stand_in_close_window", "on-platform", false)
+		local function chest_cell() local i = remote.call(NET, "chest", chest) return i and i.cell end
+		hub_inv.insert{ name = "iron-plate", count = 10 }
+		hub_inv.insert{ name = CELL, count = 1 }
+		for i = 1, #hub_inv do if hub_inv[i].valid_for_read and hub_inv[i].name == CELL then slot = i end end
+		why = g("inventory_click", nil, hub_inv, slot, "remote", chest)
+		local cc = chest_cell()
+		expect(why == nil and cc and cc.name == CELL and hub_inv.get_item_count(CELL) == 0, "a cell from the hub into the chest's empty slot: "
+			.. tostring(why) .. ", " .. serpent.line(cc) .. ", in the hub " .. hub_inv.get_item_count(CELL))
+		expect(hub_inv.get_item_count("iron-plate") == 10, "the iron stayed in the hub")
+		--- a second cell with the slot taken: the old path (stored into the chest's cell, or refused), the installed cell stays
+		hub_inv.insert{ name = CELL, count = 1 }
+		for i = 1, #hub_inv do if hub_inv[i].valid_for_read and hub_inv[i].name == CELL then slot = i end end
+		why = g("inventory_click", nil, hub_inv, slot, "remote", chest)
+		cc = chest_cell()
+		local stored = remote.call(NET, "chest_count", chest, CELL) or 0
+		expect(cc and cc.name == CELL and hub_inv.get_item_count(CELL) + stored == 1
+			and (why ~= nil or stored == 1), "a second cell with the slot taken: " .. tostring(why) .. ", stored " .. stored
+			.. ", in the hub " .. hub_inv.get_item_count(CELL) .. ", " .. serpent.line(cc))
+		expect(why ~= "slot-taken" and why ~= "drive-full", "the second cell did not try the taken slot: " .. tostring(why))
+		hub_inv.clear()
+
 		g("stand_in_forget", "on-platform")
 		g("stand_in_forget", "on-planet")
 		char.destroy()
-		for _, e in pairs({ drive, bench, ctrl, eei }) do if e and e.valid then e.destroy{ raise_destroy = true } end end
-		finish(problems, "the hub's inventory in the pane, a cell from the hub into the drive and the workbench and back, a full hub; "
+		for _, e in pairs({ drive, bench, chest, ctrl, eei }) do if e and e.valid then e.destroy{ raise_destroy = true } end end
+		finish(problems, "the hub's inventory in the pane, a cell from the hub into the drive and the workbench and back, a full hub, "
+			.. "a cell from the hub into an ME Chest's empty slot and a second one the old way (issue #835); "
 			.. "the hub has " .. #hub_inv .. " slots")
 	end
 

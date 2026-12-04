@@ -3,7 +3,9 @@
 --- container goes into the cell, what the cell refuses waits there and comes back through the window; a fluid cell is filled
 --- from its pipe connection (a pipe next to it connects); without power nothing goes in. A chest in a working network: its cell is
 --- network storage at the chest's priority, the network pays its power (its own buffer draws nothing), its terminal still sees
---- its cell only. Mined: the cell comes with it, its hidden parts go.
+--- its cell only. Mined: the cell comes with it, its hidden parts go. Issue #835: in remote view of a planet (no hand, the
+--- character's inventory in the pane) a click on a cell in the pane puts it into chest D's empty cell slot, a second cell with
+--- the slot taken goes the old way; with the player's own inventory shift + click does the same into chest E.
 --- Loaded by control.lua: require("chest")(H) returns { setup, tick, running }.
 
 local NET, TERM = "gregtorio-me-network", "gregtorio-me-terminal"
@@ -21,6 +23,8 @@ return function(H)
 		me_place(s, fails, what, "me-chest", BX + 6.5, BY + 0.5)                       -- A: on its own, an item cell
 		me_place(s, fails, what, "me-chest", BX + 8.5, BY + 0.5)                       -- C: on its own, a fluid cell
 		me_place(s, fails, what, "pipe", BX + 8.5, BY + 1.5)
+		me_place(s, fails, what, "me-chest", BX + 11.5, BY + 0.5)                      -- D: issue #835, remote view
+		me_place(s, fails, what, "me-chest", BX + 13.5, BY + 0.5)                      -- E: issue #835, shift + click
 		power(s, fails, what, BX, BY + 12)
 		local ctrl = me_place(s, fails, what, "me-network-controller", BX + 7, BY + 12)
 		local drive = H.me_drive(s, fails, what, BX + 8.5, BY + 11.5, {}, "16k")
@@ -148,9 +152,51 @@ return function(H)
 			expect(s.find_entity("me-chest-power", pos) == nil and s.find_entity("me-chest-fluid", pos) == nil, "the hidden parts are gone")
 			expect(remote.call(NET, "count", ctrl, "stone") == 0, "its stone left the network with the cell")
 			buffer.destroy()
+			--- issue #835: remote view of a planet, chest D (on its own, no cell, no power: the cell slot needs none)
+			local d, e = find("me-chest", 11.5, 0.5), find("me-chest", 13.5, 0.5)
+			local GUI = "gregtorio-me-gui"
+			local char = game.create_inventory(10)
+			remote.call(GUI, "stand_in", "chest-835", { remote = true, character = char, index = 9835, gui = true })
+			expect(remote.call(GUI, "stand_in_inventory", "chest-835") == char, "remote view of a planet: the character's inventory")
+			local cur, hinv, rview = remote.call(GUI, "stand_in_hand", "chest-835")
+			expect(cur == nil and hinv == char and rview == true, "remote view: no hand")
+			local view = remote.call(GUI, "stand_in_open_window", "chest-835", "terminal", d and d.unit_number)
+			expect(view and view.pane_help == "fork-me-gui.remote-help" and view.pane_hint == "fork-me-terminal.chest-store-help",
+				"chest D's window in remote view: " .. serpent.line(view))
+			remote.call(GUI, "stand_in_close_window", "chest-835", false)
+			local function cell_of(x) local i = x and remote.call(NET, "chest", x) return i and i.cell end
+			char.insert{ name = "stone", count = 5 }
+			cell_stack(char, 3, "me-1k-storage-cell")
+			local why2 = remote.call(GUI, "inventory_click", nil, char, 3, "remote", d)
+			local cd = cell_of(d)
+			expect(why2 == nil and cd and cd.name == "me-1k-storage-cell" and char.get_item_count("me-1k-storage-cell") == 0,
+				"a click on a cell in the pane into chest D's empty slot: " .. tostring(why2) .. ", " .. serpent.line(cd))
+			expect(char.get_item_count("stone") == 5, "the stone stayed")
+			cell_stack(char, 3, "me-4k-storage-cell")
+			why2 = remote.call(GUI, "inventory_click", nil, char, 3, "remote", d)
+			cd = cell_of(d)
+			local stored = remote.call(NET, "chest_count", d, "me-4k-storage-cell") or 0
+			expect(cd and cd.name == "me-1k-storage-cell" and char.get_item_count("me-4k-storage-cell") + stored == 1
+				and why2 ~= "slot-taken" and why2 ~= "drive-full", "a second cell with chest D's slot taken goes the old way: "
+				.. tostring(why2) .. ", stored " .. stored .. ", " .. serpent.line(cd))
+			remote.call(GUI, "stand_in_forget", "chest-835")
+			--- the player's own inventory (not remote): shift + click a fluid cell into chest E
+			char.clear()
+			cell_stack(char, 1, "me-1k-fluid-storage-cell")
+			why2 = remote.call(GUI, "inventory_click", nil, char, 1, "shift", e)
+			local ce = cell_of(e)
+			expect(why2 == nil and ce and ce.name == "me-1k-fluid-storage-cell" and char.is_empty(),
+				"shift + click a fluid cell into chest E's empty slot: " .. tostring(why2) .. ", " .. serpent.line(ce))
+			--- a non-cell item: unchanged (chest E's terminal stores into a fluid cell: refused, it stays)
+			char.insert{ name = "iron-plate", count = 3 }
+			remote.call(GUI, "inventory_click", nil, char, 1, "shift", e)
+			ce = cell_of(e)
+			expect(ce and ce.name == "me-1k-fluid-storage-cell", "iron did not replace chest E's cell")
+			char.destroy()
 			st.done = true
 			me_report("CHEST", "ME Chest (issue #229)", problems,
-				"on its own, its cell only, container and pipe input, refused input back, no power, priority in a network, the network pays, mined")
+				"on its own, its cell only, container and pipe input, refused input back, no power, priority in a network, the network pays, mined, "
+					.. "a cell from the pane into an empty cell slot in remote view and by shift + click (issue #835)")
 		end
 		inv.destroy()
 	end
