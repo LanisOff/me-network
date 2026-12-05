@@ -3288,6 +3288,23 @@ remote.add_interface("gregtorio-me-gui", {
 		local b = button == "right" and defines.mouse_button_type.right or defines.mouse_button_type.left
 		return G.run_action({ name = defines.events.on_gui_click, element = el, button = b }, sp, el)
 	end,
+	--- Issue #839 (tests): item `index` chosen in the drop-down of the stand-in's open window whose action is `act`, through the
+	--- action's handler (the crafting tab's CPU choice); false when there is no such drop-down
+	stand_in_choose = function(name, act, index)
+		local sp = stand_ins[name]
+		local frame = G.window_of(sp)
+		local queue, i, el = { frame }, 1, nil
+		while frame and queue[i] and not el do
+			for _, c in pairs(queue[i].children) do
+				if c.type == "drop-down" and (c.tags or {}).fork_me_act == act then el = c break end
+				queue[#queue + 1] = c
+			end
+			i = i + 1
+		end
+		if not el then return false end
+		el.selected_index = index
+		return G.run_action({ name = defines.events.on_gui_selection_state_changed, element = el }, sp, el)
+	end,
 	stand_in_cursor_choice = function(name, spec) return M.cursor_choice(stand_ins[name], spec) end,
 	--- Issue #754 (tests): what G.slot (or, `config`, G.key_button) makes for `key` with `tags`: its hover flag and tags; the
 	--- fluid slot under the mouse of player `index`; the pipette key, the held fluid and whether the title bar of the

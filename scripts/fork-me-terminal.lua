@@ -941,7 +941,7 @@ local function refresh_crafting(st, frame, net, index)
 		plan_label.caption = { "fork-me-craft.error-" .. p.reason, G.fmt(p.bytes), G.fmt(p.biggest or 0) }
 	elseif p.reason == "missing" then
 		local text = { "", { "fork-me-gui.plan-missing" } }
-		if next(p.loops) then text[#text + 1] = { "fork-me-craft.plan-loop", autocraft.item_list(p.loops, 4) } end
+		if next(p.loops) then text[#text + 1] = { "fork-me-craft.plan-loop", autocraft.name_list(p.loops, 4) } end
 		plan_label.caption = text
 	elseif p.merge then plan_label.caption = { "", { "fork-me-gui.plan-ok", p.runs, p.steps }, " ",
 		{ "fork-me-craft.plan-merge" } }                           -- (issue #418)
