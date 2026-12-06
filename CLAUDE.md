@@ -19,10 +19,12 @@
   (`N.set_qlink`, `s.qlink`; since #559 the links of a frequency are a group whose edges are `N.set_wlinks`, `s.wlinks`); code that looks for members by position (the cable router, the wireless range, a grid of
   tiles) must keep to one surface, code that walks a network's members must not assume one.
 - Factorissimo 3 (`scripts/fork-me-factorissimo.lua`, the optional mod `factorissimo-2-notnotmelon`): an ME Cable on each
-  tile of a factory port is linked by a factory port link (`N.set_flink`, `s.flink`, the arm of the cable picture in
-  `s.fside`; handled wherever `s.qlink` is). The ports come from Factorissimo's remote interface (guarded), the records are
+  tile of a factory port is linked by a factory port link (`N.set_flink` / `N.unset_flink`, `s.flink` = unit -> { partner unit =
+  the side of the cable picture's arm }; a graph edge through `add_edge` / `remove_edge` like the wireless links', and
+  handled wherever `s.wlinks` is; a cable may have several). The ports come from Factorissimo's remote interface (guarded), the records are
   in `storage.fork_me_factorissimo`, and what no event tells (a factory picked up, put down, run or not) is looked at in
-  the network's slow step (`N.slow_hooks`): a few ports per step, never a walk over the factories. Test:
+  the network's slow step (`N.slow_hooks`): a queue and a few ports in turn, each with a budget per step, never a walk
+  over the factories. Test:
   `devcheck.py runtime --with-mod factorissimo-2-notnotmelon --mods-from DIR` (`runtimemod/factorissimo.lua`, skipped
   without the mod; `runtimemod/flink.lua` tests the link without it). `scripts/fork-me-network.lua` is at Lua's limit of
   200 local variables in its main chunk: add a function to `M`, not a new `local`.

@@ -22,7 +22,8 @@ return function(H)
 		local a = me_place(s, fails, "flink", "me-cable", FX + 2.5, FY - 0.5)
 		me_drive(s, fails, "flink", FX + 3.5, FY - 0.5, { [IRON] = 100 }, "1k")
 		local b = me_place(s, fails, "flink", "me-cable", FX + 40.5, FY - 0.5)
-		storage.flink_scene = { a = a, b = b }
+		local c = me_place(s, fails, "flink", "me-cable", FX + 60.5, FY - 0.5)
+		storage.flink_scene = { a = a, b = b, c = c }
 		return fails
 	end
 
@@ -59,8 +60,18 @@ return function(H)
 			expect(link(a, nil) == true, "set_flink(A, nil) did not change the graph")
 			expect(not same(), "A and B are one network after the link went")
 			expect(of(a) == nil and of(b) == nil, "flink_of names a partner after the link went")
-			link(a, b)
+			--- the side the wall is on: B draws an arm north (the cable picture is 1 + N + 2E + 4S + 8W)
+			expect(b.graphics_variation == 1, "B's picture without a link: " .. b.graphics_variation)
+			remote.call(NET, "set_flink", a, b, nil, 1)
 			expect(same(), "A and B are not one network after the second link")
+			expect(b.graphics_variation == 2, "B draws no arm to the side of its link: " .. b.graphics_variation)
+			--- a member may have several links (a tile that is a port of two factories): A with B and with C
+			local c = sc.c
+			expect(c and c.valid and link(a, c) == true, "set_flink(A, C) did not change the graph")
+			expect(same() and remote.call(NET, "same_network", a, c), "A is not in one network with both B and C")
+			expect(remote.call(NET, "count", c, IRON) == 100, "C does not see the 100 iron plates of A's drive")
+			expect(remote.call(NET, "unset_flink", a, c) == true, "unset_flink(A, C) did not change the graph")
+			expect(same() and not remote.call(NET, "same_network", a, c), "unlinking C took B's link or left C's")
 			b.destroy{ raise_destroy = true }
 			expect(of(a) == nil, "the link of a removed end stays with the other end")
 			na = remote.call(NET, "network", a)

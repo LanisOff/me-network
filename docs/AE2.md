@@ -1716,8 +1716,10 @@ a cable, like its belts, pipes and circuit wires do:
   the links of all its ports go at once; the cables on its floor stay. Put the building down again, anywhere, with
   cables on the outside tiles of its ports, and the ports are linked again within a second.
 * A factory that Factorissimo does not run links nothing, as for its own connections: a factory inside a factory
-  without its recursion research. After the research its ports are linked within a few seconds.
-* Factories in factories work the same way, through each wall on the way.
+  without its recursion research. After the research its ports are linked within a few seconds (16 ports a second).
+* Factories in factories work the same way, through each wall on the way. A tile that is a port of two factories (the
+  tile between two buildings that stand a tile apart, or the inside tile of a factory next to a factory in it) needs one
+  cable only: it is linked through both.
 * An old save: when it is loaded with this version, cables that already stand on both tiles of a port are linked. Two
   networks with a controller each then are one network with two controllers (see above).
 * Factorissimo taken out of a save: every link goes; the factory floors stay as surfaces with the cables on them.

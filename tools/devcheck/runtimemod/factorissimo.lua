@@ -34,11 +34,13 @@ return function(H)
 		local fails = {}
 		if not active() then return fails end
 		local building = me_place(s, fails, "factorissimo", "factory-1", BX, BY)
+		--- a second factory a tile east of it: the outside tiles of the first one's east ports are those of its west ports
+		local second = me_place(s, fails, "factorissimo", "factory-1", BX + 9, BY)
 		power(s, fails, "factorissimo", BX - 13, BY + 2)
 		me_place(s, fails, "factorissimo", "me-network-controller", BX - 7, BY - 2)      -- tiles BX-8..BX-7, BY-3..BY-2
 		me_drive(s, fails, "factorissimo", BX - 5.5, BY - 3.5, { [IRON] = 100 }, "1k")
 		for dy = -2.5, 2.5 do me_place(s, fails, "factorissimo", "me-cable", BX - 5.5, BY + dy) end
-		storage.factorissimo_scene = { building = building }
+		storage.factorissimo_scene = { building = building, second = second }
 		return fails
 	end
 
@@ -77,6 +79,15 @@ return function(H)
 				local c = f.layout.connections[cid]
 				return me_place(in_s, problems, cid .. " inside", name or "me-cable", f.inside_x + c.inside_x, f.inside_y + c.inside_y, extra)
 			end
+			--- a connection of Factorissimo's own on n1 (a belt into the factory): the factory table it hands out then holds it
+			local cn = f.layout.connections.n1
+			me_place(out_s, problems, "n1 belt outside", "transport-belt", f.outside_x + cn.outside_x, f.outside_y + cn.outside_y,
+				{ direction = defines.direction.south })
+			me_place(in_s, problems, "n1 belt inside", "transport-belt", f.inside_x + cn.inside_x, f.inside_y + cn.inside_y,
+				{ direction = defines.direction.south })
+			local ok_f, f_now = pcall(remote.call, FAC, "get_factory_by_building", building)
+			expect(ok_f and f_now and f_now.connections and f_now.connections.n1 ~= nil,
+				"no belt connection of Factorissimo on n1: " .. tostring(ok_f and "none" or f_now))
 			--- w1
 			local o1 = outside("w1")
 			expect(o1 and of(o1) == nil, "w1: a link with no cable inside")
@@ -115,6 +126,20 @@ return function(H)
 			local o4 = outside("w4")
 			local i4 = inside("w4", { force = "me-fx" })
 			expect(o4 and i4 and of(o4) == nil and not same(o4, i4), "w4: a cable of another force inside is linked")
+			--- one cable on a tile that is a port of two factories (e1 of the first, w1 of the second): linked into both
+			local second = storage.factorissimo_scene.second
+			local f2 = second and second.valid and remote.call(FAC, "get_factory_by_building", second)
+			local x = outside("e1")
+			local ia = inside("e1")
+			local c2 = f2 and f2.layout.connections.w1
+			local ib = c2 and me_place(f2.inside_surface, problems, "second w1 inside", "me-cable", f2.inside_x + c2.inside_x, f2.inside_y + c2.inside_y)
+			expect(x and ia and ib and same(x, ia) and same(x, ib), "the cable between two factories is not linked into both")
+			expect(x and x.graphics_variation == 11, "the cable between two factories has no arm to each: " .. tostring(x and x.graphics_variation))
+			remote.call(FI, "step")
+			remote.call(FI, "step")
+			expect(x and ia and ib and same(x, ia) and same(x, ib), "the cable between two factories lost a link in the slow step")
+			--- from here on no port is looked at in turn: only what the building, the research and the scan queue
+			remote.call(FI, "budget", 0)
 			--- the building dies: the links go at once
 			if o1 and i1 and o2 and i2 and same(o1, i1) and same(o2, i2) then
 				building.die()
@@ -126,6 +151,7 @@ return function(H)
 				script.raise_script_revive{ entity = again, tags = { id = f.id } }
 				st.done, st.phase, st.at = false, "placed", game.tick + 70
 				st.problems, st.o1, st.i1, st.o2, st.i2, st.again, st.fid = problems, o1, i1, o2, i2, again, f.id
+				st.o3, st.x, st.ia, st.ib = o3, x, ia, ib
 				return
 			end
 		end
@@ -150,6 +176,8 @@ return function(H)
 				return finish("stopped at the factory built again")
 			end
 			expect(same(st.o1, st.i1) and same(st.o2, st.i2), "no links 70 ticks after the factory was built again")
+			expect(same(st.x, st.ia) and same(st.x, st.ib), "the cable between two factories: no links after one of them was built again")
+			expect(remote.call(FI, "info", st.o3) ~= nil, "the port of a cable with no cable inside was forgotten")
 			--- a factory in the factory, not run without the recursion research
 			local force = game.forces.player
 			expect(not force.technologies["factory-recursion-t2"].researched, "the recursion research is done before the test")
@@ -185,6 +213,14 @@ return function(H)
 			expect(of(st.o1) == nil and of(st.o2) == nil and of(st.no) == nil, "a link is left after Factorissimo was removed")
 			expect(remote.call(FI, "info", st.o1) == nil, "a port record is left after Factorissimo was removed")
 			expect(not same(st.o1, st.i1), "one network through a factory after Factorissimo was removed")
+			--- back for the rest of the run: the links are there over the save and load of the harness (tick 500)
+			remote.call(FI, "rescan")
+			remote.call(FI, "budget", nil)
+			st.phase, st.at = "kept", 720
+			return
+		end
+		if st.phase == "kept" then
+			expect(same(st.o1, st.i1) and same(st.x, st.ia) and same(st.x, st.ib) and same(st.no, st.ni), "the links are not there at tick 720")
 			return finish("w1 linked, removed, built again, rebuilt, cloned; w2 inside first; w3 underground; w4 another force; "
 				.. "the building died and was built again; a factory in a factory before and after the recursion research; "
 				.. "the scan of an old save; Factorissimo removed")

@@ -391,13 +391,13 @@ script.on_event(defines.events.on_player_respawned, refill_player)
 script.on_event(defines.events.on_player_armor_inventory_changed, refill_player)
 
 --- Factorissimo's recursion research decides which factories in factories it runs (scripts/fork-me-factorissimo.lua)
-script.on_event({ defines.events.on_research_finished, defines.events.on_research_reversed }, function()
-	fork_factorissimo.recheck_all()
+script.on_event({ defines.events.on_research_finished, defines.events.on_research_reversed }, function(event)
+	fork_factorissimo.on_research(event)
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 	if event.setting_type == "runtime-global" then sched.on_setting_changed() end
-	fork_factorissimo.recheck_all()                           -- (Factorissimo's free recursion: which factories it runs)
+	fork_factorissimo.on_setting_changed(event)               -- (Factorissimo's free recursion: which factories it runs)
 end)
 
 --- a rotated import, export or storage bus (or ME P2P tunnel, issue #629) faces another entity
