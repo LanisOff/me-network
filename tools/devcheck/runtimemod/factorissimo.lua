@@ -80,14 +80,20 @@ return function(H)
 			--- w1
 			local o1 = outside("w1")
 			expect(o1 and of(o1) == nil, "w1: a link with no cable inside")
+			--- the cable's picture is 1 + N + 2E + 4S + 8W: the outside cable has the column's cable west of it
+			expect(o1 and o1.graphics_variation == 9, "w1: the outside cable's picture before the link: " .. tostring(o1 and o1.graphics_variation))
 			local i1 = inside("w1")
 			if o1 and i1 then
 				expect(same(o1, i1), "w1: the outside and the inside cable are not one network")
 				expect(remote.call(NET, "count", i1, IRON) == 100, "w1: the inside cable does not see the 100 iron plates outside")
 				local info = remote.call(FI, "info", o1)
 				expect(info and info.linked == true, "w1: info of the outside cable: " .. serpent.line(info))
+				--- a linked cable draws an arm to the wall: the outside one east to the building, the inside one west into the wall
+				expect(o1.graphics_variation == 11, "w1: the outside cable has no arm to the building: " .. o1.graphics_variation)
+				expect(i1.graphics_variation == 9, "w1: the inside cable has no arm into the wall: " .. i1.graphics_variation)
 				i1.destroy{ raise_destroy = true }
 				expect(of(o1) == nil, "w1: the link stays after the inside cable was removed")
+				expect(o1.graphics_variation == 9, "w1: the outside cable keeps its arm without the link: " .. o1.graphics_variation)
 				i1 = inside("w1")
 				expect(i1 and same(o1, i1), "w1: no link after the inside cable was built again")
 				remote.call(NET, "rebuild", true)

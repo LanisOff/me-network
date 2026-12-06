@@ -1697,6 +1697,31 @@ an input tunnel on the provider's side, an output tunnel at each machine.
   for both kinds; a tunnel of one kind turns into the other in the crafting window (AE2 attunes a tunnel with a chest or a
   bucket).
 
+## Factorissimo
+
+With **Factorissimo 3** (the mod `factorissimo-2-notnotmelon`) an ME network passes the wall of a factory building through
+a cable, like its belts, pipes and circuit wires do:
+
+* Put an **ME Cable** on the tile outside a port of the building (where a belt or a pipe into the factory would end) and
+  an ME Cable on the tile of the same port inside, on the factory floor. The two cables are neighbours as if they stood
+  side by side: the network outside and the network inside are one network. Each of them draws an arm to the wall.
+  Factorissimo's own port markers show where the ports are; it shows no indicator of its own for an ME Cable (its list
+  of connection kinds is closed to other mods).
+* It costs nothing: no block, no research of its own and no power (a cable draws none).
+* Only the ME Cable passes a port. The ME Underground Cable does not: it is a pipe to ground, which Factorissimo takes
+  for one of its own pipes. Both cables must belong to the same force.
+* One network has one controller, here as everywhere: when the network outside has a controller, build the inside
+  without one. Two controllers in one network are a conflict and the network does not work until one is removed.
+* Remove one of the two cables and the networks are two again. Mine the factory building (or lose it to biters) and
+  the links of all its ports go at once; the cables on its floor stay. Put the building down again, anywhere, with
+  cables on the outside tiles of its ports, and the ports are linked again within a second.
+* A factory that Factorissimo does not run links nothing, as for its own connections: a factory inside a factory
+  without its recursion research. After the research its ports are linked within a few seconds.
+* Factories in factories work the same way, through each wall on the way.
+* An old save: when it is loaded with this version, cables that already stand on both tiles of a port are linked. Two
+  networks with a controller each then are one network with two controllers (see above).
+* Factorissimo taken out of a save: every link goes; the factory floors stay as surfaces with the cables on them.
+
 ## Old saves
 
 **A save of ME Network 0.5.0 or later loads with every later version** (0.7.0 was the one exception: it refused saves

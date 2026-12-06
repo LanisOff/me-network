@@ -373,16 +373,25 @@ end
 local function update_cable(s, node)
 	if node.kind ~= "cable" or not node.entity.valid then return end
 	local b, mask = node, 0
+	--- a factory port link (M.set_flink): the partner stands on another surface, so its place says nothing; the arm is drawn to
+	--- the side the link names (`s.fside`), unless a neighbour has it already
+	local unit_self = node.entity.unit_number
+	local fu = s.flink and s.flink[unit_self]
+	local fside = fu and s.fside and s.fside[unit_self]
 	for unit in pairs(node.adj) do
 		local o = s.nodes[unit]
-		if o then
+		if o and unit ~= fu then
 			local ob = o
-			if ob[4] == b[2] then mask = mask + 1
-			elseif ob[1] == b[3] then mask = mask + 2
-			elseif ob[2] == b[4] then mask = mask + 4
-			elseif ob[3] == b[1] then mask = mask + 8 end
+			local bit = 0
+			if ob[4] == b[2] then bit = 1
+			elseif ob[1] == b[3] then bit = 2
+			elseif ob[2] == b[4] then bit = 4
+			elseif ob[3] == b[1] then bit = 8 end
+			mask = mask + bit
+			if bit == fside then fside = nil end
 		end
 	end
+	if fside and node.adj[fu] then mask = mask + fside end
 	node.entity.graphics_variation = mask + 1
 end
 
@@ -805,6 +814,7 @@ function M.drop_flink(s, unit)
 	if not fu then return end
 	s.flink[unit] = nil
 	if s.flink[fu] == unit then s.flink[fu] = nil end
+	if s.fside then s.fside[unit], s.fside[fu] = nil, nil end
 end
 
 --- Unregister a member (the entity may already be invalid). The drive's cells are handled by the caller. The
@@ -5473,8 +5483,10 @@ end
 --- they stood side by side, on any two surfaces: the ME Cables on the outside and on the inside of a port of a Factorissimo
 --- factory building (scripts/fork-me-factorissimo.lua decides them). Like the link of two ME Quantum Bridges (M.set_qlink) it
 --- is a graph edge and state (`s.flink`, unit -> partner unit, both ways): the networks on both sides become one, a split when
---- it goes; a member marked for deconstruction keeps it, a removed one loses it. Returns true when the graph changed.
-function M.set_flink(a, b)
+--- it goes; a member marked for deconstruction keeps it, a removed one loses it. `side_a`, `side_b` (optional): the side of
+--- each of them the wall is on, as the bit of the cable picture (1 north, 2 east, 4 south, 8 west): an ME Cable draws its arm
+--- there (`s.fside`). Returns true when the graph changed.
+function M.set_flink(a, b, side_a, side_b)
 	local s = state()
 	if not (a and a.valid) then return false end
 	local au = a.unit_number
@@ -5500,6 +5512,8 @@ function M.set_flink(a, b)
 			again(prev)
 		end
 		s.flink[au], s.flink[bu] = bu, au
+		s.fside = s.fside or {}
+		s.fside[au], s.fside[bu] = side_a, side_b
 		again(au)
 	end
 	return true

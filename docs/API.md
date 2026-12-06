@@ -269,6 +269,14 @@ The remote interfaces are `gregtorio-me-network` (storage: `insert`, `extract`, 
 `gregtorio-me-terminal`, `gregtorio-me-gui`, `gregtorio-me-migrate` (names kept from Gregtorio Continued). The tests
 in `tools/devcheck/runtimemod/control.lua` use most of their functions.
 
+Factorissimo 3 (`scripts/fork-me-factorissimo.lua`, the optional mod `factorissimo-2-notnotmelon`): the remote interface
+`me-network-factorissimo` has `info(entity)` (the factory port an ME Cable stands on: `{ key, linked }`, `key` = factory
+id .. ":" .. connection id; nil on no port) and, for the tests, `step()`, `forget()`, `rescan()` and
+`cleanup_as_if_removed()`. `gregtorio-me-network` has `set_flink(a, b, side_a, side_b)` and `flink_of(entity)`: a factory
+port link between two members on any two surfaces, a graph edge like the link of two ME Quantum Bridges (`b` nil: unlink;
+the sides are bits of the cable picture, 1 north, 2 east, 4 south, 8 west). A mod with rooms of its own can link two ME
+Cables through its wall with it; it must unlink them itself when its wall goes (a removed cable loses its link by itself).
+
 Since 0.2.0 (issue #3): `gregtorio-me-io` takes config rows with fluids (`{ type = "fluid", name, amount }`) and the
 sides of an interface (`set_interface_config(entity, config, sides)`, `set_interface_key`, `set_interface_side`,
 `get_interface_sides`, `interface_tanks`), bus filters as keys (item name or `fluid/<name>`); `gregtorio-me-fluid-storagebus`

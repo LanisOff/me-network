@@ -40,6 +40,9 @@ local CABLE = "me-cable"
 local BUILDING_TYPE = "storage-tank"                    -- (Factorissimo's factory buildings)
 local SLOW_CHECKS = 8                                   -- ports asked anew from Factorissimo per slow step
 local SIDES = { "outside", "inside" }
+--- a direction as the bit of the cable picture (scripts/fork-me-network.lua, update_cable)
+local SIDE_BIT = { [defines.direction.north] = 1, [defines.direction.east] = 2, [defines.direction.south] = 4,
+	[defines.direction.west] = 8 }
 
 function M.active() return script.active_mods[MOD] ~= nil and remote.interfaces[IFACE] ~= nil end
 
@@ -186,7 +189,9 @@ function M.check(key, f)
 		and a.surface == f.outside_surface and port_at(f, "outside", a.position) == cid
 		and b.surface == f.inside_surface and port_at(f, "inside", b.position) == cid
 	if ok then
-		N.set_flink(a, b)
+		--- the arm of each cable's picture: the outside one towards the building, the inside one into the wall
+		local c = f.layout.connections[cid]
+		N.set_flink(a, b, SIDE_BIT[c.direction_in], SIDE_BIT[c.direction_out])
 	else
 		unlink(rec)
 	end
