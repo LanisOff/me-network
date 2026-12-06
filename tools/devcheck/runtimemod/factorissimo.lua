@@ -8,6 +8,13 @@
 --- * w2: the inside cable first, then the outside one: one network.
 --- * w3: an ME Underground Cable on the inside tile: no link.
 --- * w4: the inside cable of another force: no link.
+--- Then, over the next ticks (the module's slow step runs every 60 ticks):
+--- * the building dies (biters): the links of its ports go at once; the saved factory is built again at its place (a revive
+---   with the factory's id, as Factorissimo unpacks a factory item): w1 and w2 are linked again 70 ticks later;
+--- * a factory-1 inside the factory, without the recursion research, is not run by Factorissimo (`inactive`): the cables on
+---   its port n1 are not linked; after the research they are, 70 ticks later;
+--- * old saves: with every port forgotten (`forget`) the map scan of on_configuration_changed (`rescan`) links them again;
+--- * Factorissimo taken out of the save (`cleanup_as_if_removed`): no link and no record is left.
 --- Loaded by control.lua like krastorio2.lua.
 
 local NET, FI, FAC = "gregtorio-me-network", "me-network-factorissimo", "factorissimo"
@@ -39,6 +46,7 @@ return function(H)
 		local st = storage.factorissimo_test
 		if st and st.done then return end
 		if game.tick < CHECK then return end
+		if st then return T.later(st) end
 		st = { done = true }
 		storage.factorissimo_test = st
 		if not active() then
@@ -101,9 +109,80 @@ return function(H)
 			local o4 = outside("w4")
 			local i4 = inside("w4", { force = "me-fx" })
 			expect(o4 and i4 and of(o4) == nil and not same(o4, i4), "w4: a cable of another force inside is linked")
+			--- the building dies: the links go at once
+			if o1 and i1 and o2 and i2 and same(o1, i1) and same(o2, i2) then
+				building.die()
+				expect(not building.valid, "the factory building did not die")
+				expect(of(o1) == nil and of(o2) == nil, "the links stay after the factory building died")
+				expect(not same(o1, i1), "one network through a factory building that died")
+				--- the saved factory at its place again
+				local again = out_s.create_entity{ name = "factory-1", position = { BX, BY }, force = "player" }
+				script.raise_script_revive{ entity = again, tags = { id = f.id } }
+				st.done, st.phase, st.at = false, "placed", game.tick + 70
+				st.problems, st.o1, st.i1, st.o2, st.i2, st.again, st.fid = problems, o1, i1, o2, i2, again, f.id
+				return
+			end
 		end
-		me_report("FACTORISSIMO", "ME Cable through a Factorissimo factory port", problems,
-			"w1 linked, removed, built again, rebuilt, cloned; w2 inside first; w3 underground; w4 another force")
+		me_report("FACTORISSIMO", "ME Cable through a Factorissimo factory port", problems, "stopped at the first part")
+	end
+
+	--- the parts that wait for the module's slow step
+	function T.later(st)
+		if game.tick < st.at then return end
+		local problems = st.problems
+		local function expect(ok, what) if not ok then problems[#problems + 1] = what end end
+		local function same(a, b) return a and b and a.valid and b.valid and remote.call(NET, "same_network", a, b) end
+		local function of(x) return remote.call(NET, "flink_of", x) end
+		local function finish(note)
+			st.done = true
+			me_report("FACTORISSIMO", "ME Cable through a Factorissimo factory port", problems, note)
+		end
+		if st.phase == "placed" then
+			local f = st.again and st.again.valid and remote.call(FAC, "get_factory_by_building", st.again)
+			if not (f and f.id == st.fid and f.built) then
+				expect(false, "the saved factory was not built again: " .. serpent.line(f and { id = f.id, built = f.built }))
+				return finish("stopped at the factory built again")
+			end
+			expect(same(st.o1, st.i1) and same(st.o2, st.i2), "no links 70 ticks after the factory was built again")
+			--- a factory in the factory, not run without the recursion research
+			local force = game.forces.player
+			expect(not force.technologies["factory-recursion-t2"].researched, "the recursion research is done before the test")
+			local in_s = f.inside_surface
+			local inner = me_place(in_s, problems, "inner factory", "factory-1", f.inside_x, f.inside_y)
+			local g = inner and inner.valid and remote.call(FAC, "get_factory_by_building", inner)
+			if not (g and g.layout and g.layout.connections and g.layout.connections.n1) then
+				expect(false, "no factory in the factory")
+				return finish("stopped at the factory in the factory")
+			end
+			expect(g.inactive == true, "the factory in the factory runs without the recursion research")
+			local c = g.layout.connections.n1
+			local no = me_place(g.outside_surface, problems, "inner n1 outside", "me-cable", g.outside_x + c.outside_x, g.outside_y + c.outside_y)
+			local ni = me_place(g.inside_surface, problems, "inner n1 inside", "me-cable", g.inside_x + c.inside_x, g.inside_y + c.inside_y)
+			expect(no and ni and of(no) == nil and not same(no, ni), "a link through a factory that Factorissimo does not run")
+			force.technologies["factory-recursion-t1"].researched = true
+			force.technologies["factory-recursion-t2"].researched = true
+			st.no, st.ni, st.inner = no, ni, inner
+			st.phase, st.at = "researched", game.tick + 70
+			return
+		end
+		if st.phase == "researched" then
+			local g = st.inner and st.inner.valid and remote.call(FAC, "get_factory_by_building", st.inner)
+			expect(g and not g.inactive, "the factory in the factory does not run after the recursion research")
+			expect(same(st.no, st.ni), "no link 70 ticks after the factory in the factory began to run")
+			--- an old save: nothing known, the scan of on_configuration_changed finds the ports
+			remote.call(FI, "forget")
+			expect(of(st.o1) == nil and of(st.o2) == nil and of(st.no) == nil, "forget left a link")
+			remote.call(FI, "rescan")
+			expect(same(st.o1, st.i1) and same(st.o2, st.i2) and same(st.no, st.ni), "the scan of an old save did not link the ports")
+			--- Factorissimo taken out of the save
+			remote.call(FI, "cleanup_as_if_removed")
+			expect(of(st.o1) == nil and of(st.o2) == nil and of(st.no) == nil, "a link is left after Factorissimo was removed")
+			expect(remote.call(FI, "info", st.o1) == nil, "a port record is left after Factorissimo was removed")
+			expect(not same(st.o1, st.i1), "one network through a factory after Factorissimo was removed")
+			return finish("w1 linked, removed, built again, rebuilt, cloned; w2 inside first; w3 underground; w4 another force; "
+				.. "the building died and was built again; a factory in a factory before and after the recursion research; "
+				.. "the scan of an old save; Factorissimo removed")
+		end
 	end
 
 	function T.running(check)
