@@ -1041,6 +1041,9 @@ graph43 = require("graph")({ me_place = me_place, me_report = me_report })
 --- the factory port link of the cable graph (flink.lua)
 flink = require("flink")({ me_place = me_place, power = power, me_report = me_report,
 	me_drive = function(...) return me_drive(...) end })
+--- the ME Cable through a factory port of Factorissimo (factorissimo.lua; skipped without it)
+factorissimo_port = require("factorissimo")({ me_place = me_place, power = power, me_report = me_report,
+	me_drive = function(...) return me_drive(...) end })
 --- me-network issue #43: the holder cursors of the storage engine (holders.lua)
 holders43 = require("holders")({ me_place = me_place, me_report = me_report })
 --- me-network issue #38, part 3: the command /me-stats (stats.lua)
@@ -1527,6 +1530,7 @@ local function tests_running()
 	remoteview176.running(check)
 	graph43.running(check)
 	flink.running(check)
+	factorissimo_port.running(check)
 	return running
 end
 
@@ -2562,6 +2566,7 @@ script.on_nth_tick(10, function()
 	remoteview176.tick()
 	graph43.tick()
 	flink.tick()
+	factorissimo_port.tick()
 	done_test()
 end)
 
@@ -5607,6 +5612,7 @@ script.on_init(function()
 	for _, f in pairs(remoteview176.setup(s)) do fails[#fails + 1] = f end
 	for _, f in pairs(graph43.setup(s)) do fails[#fails + 1] = f end
 	for _, f in pairs(flink.setup(s)) do fails[#fails + 1] = f end
+	for _, f in pairs(factorissimo_port.setup(s)) do fails[#fails + 1] = f end
 	for _, f in pairs(wrefill603.setup(s)) do fails[#fails + 1] = f end
 	log("DEVCHECK-RUNTIME setup failed=" .. #fails .. " (" .. (script.active_mods["gregtorio-continued"] and "with Gregtorio Continued" or "vanilla") .. ")")
 	for _, f in pairs(fails) do log("DEVCHECK-RUNTIME-FAIL " .. f) end

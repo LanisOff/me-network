@@ -12,6 +12,7 @@
     "(?) Krastorio2",
     "(?) Krastorio2-spaced-out",
     "(?) space-exploration",
+    "(?) factorissimo-2-notnotmelon",
     "~ me-network-ae2-textures >= 0.2.7"
   ],
   "description": "An ME storage network inspired by Applied Energistics 2: cables, a controller, drives with storage cells that keep their contents, a terminal, interfaces, import, export and storage buses, autocrafting with encoded patterns and crafting CPUs, level maintainers, and fluids. Works on its own with vanilla recipes; Gregtorio Continued puts it on its GregTech tiers. Its graphics of Applied Energistics 2 come with the required mod ME Network - AE2 Textures (CC BY-NC-SA 3.0). Source and issues: https://github.com/Rykon00/me-network Discord: https://discord.gg/bfkwAanSD8"
