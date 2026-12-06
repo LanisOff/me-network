@@ -579,6 +579,17 @@ local function add_node(s, entity, kind)
 			order[#order + 1] = qn.net
 		end
 	end
+	--- a member with a factory port link (M.set_flink) has its partner on the other side of the factory wall as a neighbour
+	local fu = s.flink and s.flink[unit]
+	local fn = fu and s.nodes[fu]
+	if fn and fn.entity.valid then
+		node.adj[fu] = true
+		fn.adj[unit] = true
+		if not nets[fn.net] then
+			nets[fn.net] = true
+			order[#order + 1] = fn.net
+		end
+	end
 	--- issue #559: an ME Wireless Link has the links of its group it is linked to as neighbours (M.set_wlinks)
 	for wu in pairs(s.wlinks and s.wlinks[unit] or M.NONE) do
 		local wn = s.nodes[wu]
@@ -788,6 +799,14 @@ function M.remove_edge(s, a, b)
 	return true
 end
 
+--- forget the factory port link of `unit` (both ways; M.set_flink); the graph is the caller's
+function M.drop_flink(s, unit)
+	local fu = s.flink and s.flink[unit]
+	if not fu then return end
+	s.flink[unit] = nil
+	if s.flink[fu] == unit then s.flink[fu] = nil end
+end
+
 --- Unregister a member (the entity may already be invalid). The drive's cells are handled by the caller. The
 --- partner of an underground cable is registered again, so it can pair with another one in reach.
 local function remove_node(s, unit)
@@ -800,6 +819,7 @@ local function remove_node(s, unit)
 		if s.qlink[qu] == unit then s.qlink[qu] = nil end
 	end
 	M.drop_wlinks(s, unit)                               -- (issue #559: so are a removed wireless link's)
+	M.drop_flink(s, unit)                                  -- (and a removed member's factory port link)
 	if pu and s.nodes[pu] then
 		s.nodes[pu].partner = nil
 		s.nodes[pu].link = nil
@@ -5449,6 +5469,48 @@ function M.qlink_of(entity)
 	return s and s.qlink and entity and entity.valid and s.qlink[entity.unit_number] or nil
 end
 
+--- A factory port link: the members `a` and `b` (entities; `b` nil: unlink `a` from its partner) become neighbours as if
+--- they stood side by side, on any two surfaces: the ME Cables on the outside and on the inside of a port of a Factorissimo
+--- factory building (scripts/fork-me-factorissimo.lua decides them). Like the link of two ME Quantum Bridges (M.set_qlink) it
+--- is a graph edge and state (`s.flink`, unit -> partner unit, both ways): the networks on both sides become one, a split when
+--- it goes; a member marked for deconstruction keeps it, a removed one loses it. Returns true when the graph changed.
+function M.set_flink(a, b)
+	local s = state()
+	if not (a and a.valid) then return false end
+	local au = a.unit_number
+	s.flink = s.flink or {}
+	local old = s.flink[au]
+	local bu = b and b.valid and b.unit_number or nil
+	if old == bu or bu == au then return false end
+	local function again(unit)                          -- (registered again: its edges as the links say now)
+		local node = s.nodes[unit]
+		if node and node.entity.valid then
+			remove_node_graph(s, unit)
+			add_node(s, node.entity, node.kind)
+		end
+	end
+	if old then
+		M.drop_flink(s, au)
+		again(au)
+	end
+	if bu then
+		local prev = s.flink[bu]
+		if prev then
+			M.drop_flink(s, bu)
+			again(prev)
+		end
+		s.flink[au], s.flink[bu] = bu, au
+		again(au)
+	end
+	return true
+end
+
+--- the unit of the member `entity` has a factory port link to (nil: none)
+function M.flink_of(entity)
+	local s = storage.fork_me_net
+	return s and s.flink and entity and entity.valid and s.flink[entity.unit_number] or nil
+end
+
 --- Issue #559: the edges of the ME Wireless Links. All links of a frequency on a surface form one wireless network
 --- (scripts/fork-me-qbridge.lua decides which pairs of them are linked: a spanning forest within their range), so a link
 --- may have several partners: `s.wlinks` = { [unit] = { [unit] = true } }, both ways, state like `s.qlink`. Each edge is a
@@ -5615,6 +5677,7 @@ function M.on_removed(entity, buffer)
 		if s.qlink[qu] == unit then s.qlink[qu] = nil end
 	end
 	M.drop_wlinks(s, unit)
+	M.drop_flink(s, unit)
 	local pe = kinds()[entity.name] == "underground" and engine_partner(entity, entity.direction)
 	if pe and s.nodes[pe.unit_number] then
 		s.ug_dirty = s.ug_dirty or {}
@@ -6346,6 +6409,14 @@ function M.rebuild(full)
 			b.adj[unit] = true
 		end
 	end
+	--- the factory port links (state: s.flink, kept by scripts/fork-me-factorissimo.lua)
+	for unit, fu in pairs(s.flink or {}) do
+		local a, b = s.nodes[unit], s.nodes[fu]
+		if a and b then
+			a.adj[fu] = true
+			b.adj[unit] = true
+		end
+	end
 	--- issue #559: the edges of the ME Wireless Links (s.wlinks)
 	for unit, set in pairs(s.wlinks or {}) do
 		local a = s.nodes[unit]
@@ -6690,6 +6761,9 @@ remote.add_interface("gregtorio-me-network", {
 	end,
 	--- { ok, status, id, members, controllers, drives, cells, bytes, bytes_total, types, types_total, power } or nil
 	network = function(entity) return info(M.network_of(entity)) end,
+	--- the factory port link (M.set_flink; tests)
+	set_flink = function(a, b) return M.set_flink(a, b) end,
+	flink_of = function(entity) return M.flink_of(entity) end,
 	same_network = function(a, b)
 		local na, nb = M.network_of(a), M.network_of(b)
 		return na ~= nil and na == nb
