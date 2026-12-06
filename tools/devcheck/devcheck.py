@@ -1327,6 +1327,7 @@ RUNTIME_TESTS = (
     ("MERGEJOB", "Crafting job merging (issue #418)"),
     ("PERF420", "Performance levers (issue #420)"),
     ("CIRCUITLOCK", "ME Pattern Provider lock by the circuit condition (issue #429)"),
+    ("CRAFTLOOP", "Crafting tab: the loop hint of a plan (issue #839)"),
     ("ADVEMITTER", "ME Advanced Level Emitter (issue #443)"),
     ("VIEWCELL", "View Cells (issue #440)"),
     ("CREATIVECELL", "Creative ME Storage Cell (issue #441)"),

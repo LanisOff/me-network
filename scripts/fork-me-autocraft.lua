@@ -3990,6 +3990,26 @@ function M.item_list(counts, limit)
 	return out
 end
 
+--- Issue #839: LocalisedString "A, B, C" of the names in a { key -> true } set (the plan's loops), no amounts, at most `limit`
+--- entries; one nested string per entry, as item_list (a LocalisedString takes at most 20 parameters)
+function M.name_list(set, limit)
+	local keys = {}
+	for key in pairs(set) do keys[#keys + 1] = key end
+	table.sort(keys)
+	local out = { "" }
+	for i, key in ipairs(keys) do
+		if i > (limit or 6) then out[#out + 1] = ", ..." break end
+		local proto = proto_of(key)
+		local sep = i > 1 and ", " or ""
+		if is_fluid(key) then
+			out[#out + 1] = { "", sep, proto and fluids.key_name(key) or fluid_name(key) }
+		else
+			out[#out + 1] = { "", sep, proto and proto.localised_name or key }
+		end
+	end
+	return out
+end
+
 --- LocalisedString with the reasons of the ignored table, "" when nothing is ignored
 function M.ignored_list(ignored)
 	local out = { "" }
